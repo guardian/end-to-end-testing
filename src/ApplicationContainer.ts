@@ -1,6 +1,7 @@
 import { PortWithOptionalBinding, getContainerPort, Wait } from "testcontainers";
 import { BindMount } from "testcontainers/build/types";
 import { posix } from "node:path";
+import { existsSync } from "node:fs";
 import { defaultApplicationImage } from "./BaseImages";
 import { EndToEndTestContainer, EndToEndTestContainerOptions } from "./EndToEndTestContainer";
 
@@ -44,10 +45,14 @@ export class ApplicationContainer extends EndToEndTestContainer {
   ) {
     const containerCaRootPath = "/etc/local-ca";
     super({ image, name, network });
+    const resolvedCoursierCacheDir = this.resolveCacheDir(coursierCacheDir, "DEVENV_COURSIER_CACHE_MOUNT_DIR", "/mnt/coursier-cache");
+    console.log(`Coursier cache directory: ${resolvedCoursierCacheDir ?? "(none)"}`);
+    const resolvedIvyCacheDir = this.resolveCacheDir(ivyCacheDir, "DEVENV_IVY_CACHE_MOUNT_DIR", "/mnt/ivy-cache");
+    console.log(`Ivy cache directory: ${resolvedIvyCacheDir ?? "(none)"}`);
     const cacheMounts = [
       [projectHostPath, projectContainerPath],
-      [coursierCacheDir, "/root/.cache/coursier/v1"],
-      [ivyCacheDir, "/root/.ivy2/cache"],
+      [resolvedCoursierCacheDir, "/root/.cache/coursier/v1"],
+      [resolvedIvyCacheDir, "/root/.ivy2/cache"],
       [npmCacheDir, "/root/.npm/_cacache"],
       [aptCacheDir, "/var/cache/apt/archives"],
     ] as const;
@@ -89,6 +94,16 @@ export class ApplicationContainer extends EndToEndTestContainer {
         }
       ]);
     }
+  }
+
+  private resolveCacheDir(cacheDir: string | undefined, envVar: string, defaultDir: string): string | undefined {
+    if (cacheDir) {
+      return cacheDir;
+    }
+    if (process.env[envVar]) {
+      return process.env[envVar];
+    }
+    return existsSync(defaultDir) ? defaultDir : undefined;
   }
 
   private routeLabels(exposedPorts: ExposedPortWithHostNames[]): Record<string, string> {
