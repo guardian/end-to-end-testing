@@ -142,8 +142,9 @@ along with any backing services the application needs on the network.
 | `projectContainerPath` | Yes | Mount target for the project root and the container's working directory. Must contain `.tool-versions`. |
 | `projectExcludePaths` | No | Container paths, either absolute or relative to `projectContainerPath`, masked with empty tmpfs mounts, so host build output (e.g. `node_modules`, `target`) is not shared with the container. |
 | `caRootCertFile` | No | Host path to a local CA `rootCA.pem`. It is copied into the container and installed with `mkcert -install` at startup. |
-| `coursierCacheDir` | No | Host directory bind-mounted at `/root/.cache/coursier/v1`. |
-| `ivyCacheDir` | No | Host directory bind-mounted at `/root/.ivy2/cache`. |
+| `baseDomain` | No | Resolves `<baseDomain>` and all its subdomains to the Docker host (`host-gateway`) via a dnsmasq resolver inside the container; other names resolve as usual. |
+| `coursierCacheDir` | No | Host directory bind-mounted at `/root/.cache/coursier/v1`. If omitted, uses the `DEVENV_COURSIER_CACHE_MOUNT_DIR` environment variable, otherwise `/mnt/coursier-cache` if it exists. |
+| `ivyCacheDir` | No | Host directory bind-mounted at `/root/.ivy2/cache`. If omitted, uses the `DEVENV_IVY_CACHE_MOUNT_DIR` environment variable, otherwise `/mnt/ivy-cache` if it exists. |
 | `npmCacheDir` | No | Host directory bind-mounted at `/root/.npm/_cacache`. |
 | `aptCacheDir` | No | Host directory bind-mounted at `/var/cache/apt/archives`. |
 
