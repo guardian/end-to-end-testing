@@ -28,6 +28,7 @@ export class LocalAwsContainer extends EndToEndTestContainer {
       })
       .withEnvironment({
           AWS_DEFAULT_REGION: "eu-west-1",
+          KINESIS_ERROR_PROBABILITY: '0.0',
       })
       .withExposedPorts(containerPort)
       .withWaitStrategy(
