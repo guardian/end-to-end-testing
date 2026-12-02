@@ -1,6 +1,6 @@
 {
-  "name": "grid-evidence-links",
-  "displayName": "Grid feature file evidence links",
+  "name": "cucumber-evidence-links",
+  "displayName": "Cucumber feature file evidence links",
   "description": "Makes the file paths and line ranges in `# Evidence:` comments in feature files clickable.",
   "version": "0.0.1",
   "publisher": "guardian",
