@@ -33,7 +33,7 @@ jobs:
           node-version-file: .tool-versions
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - run: npm test
 
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

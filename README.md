@@ -51,12 +51,96 @@ Requires Node.js 22.22 or newer. From the repository root:
 
 ```sh
 npm ci
-npm run build
+npm test
 npm pack
 ```
 
 The tarball contains JavaScript and TypeScript declarations. Install that
 tarball in a consuming project alongside `testcontainers@^12.2.1`.
+
+### Stack Startup and Cleanup
+
+Use these helpers to run the local services your end-to-end tests depend on.
+Your project decides which services to start and what to clean up.
+
+- `createStackDiagnostics()` records progress and saves logs for debugging.
+- `createStackResourceTracker()` tracks the containers and network owned by the current run.
+- `createStartupTaskRunner()` and `createCleanupTaskRunner()` run tasks in order
+  or in parallel.
+
+Pass your log directory to `createStackDiagnostics`, typically `e2e-tests/target/logs`.
+Each run writes `stack.log`, captured `builds/<name>.log`, and captured
+`containers/<name>.log` under its UTC timestamp. Set `E2E_PROGRESS=plain` to
+disable the live tree or `E2E_DEBUG=1` to also stream captured output. CI and
+non-TTY runs use plain output. Register generated credentials with `addSecrets`
+before logging them; redaction is best-effort, so avoid logging real credentials.
+
+Define startup tasks with `step`, `sequence`, and `parallel`. In this example,
+the project passes two functions to `resources.startContainer()`:
+
+- `startApp(network, diagnostics)` configures and starts the container, then
+  returns its started handle.
+- `removeFailedAppStart()` removes any container left by that attempt if startup
+  failed before returning a handle. For example, add a unique label before
+  starting the container and use that same label to find it during cleanup.
+
+```typescript
+import {
+  createStackDiagnostics, createStackResourceTracker, createStartupTaskRunner, sequence,
+} from "@guardian/end-to-end-testing";
+import { Network, type StartedNetwork } from "testcontainers";
+
+const diagnostics = createStackDiagnostics("e2e-tests/target/logs");
+const resources = createStackResourceTracker();
+const startup = new AbortController();
+const { step, run } = createStartupTaskRunner<{ network?: StartedNetwork }>(diagnostics, startup);
+
+await run([sequence("Startup", [
+  step("create:network", async (ctx) => {
+    ctx.network = await resources.startNetwork(() => new Network().start());
+  }),
+  step("start:app", async ({ network }) => {
+    if (!network) throw new Error("Expected the stack network");
+    await resources.startContainer("app", () => startApp(network, diagnostics), removeFailedAppStart);
+  }),
+])], {});
+```
+
+The tracker registers the fallback before calling `startApp`. If startup
+succeeds, it uses the returned handle's `stop()` instead during teardown.
+The tracker is the `resources` object returned by `createStackResourceTracker()`.
+It records the containers and network for one run. Call `resources.startNetwork()`
+at most once because the tracker holds only one network.
+
+On failure or abort, startup skips pending steps and waits for started tasks to
+settle. Entry points own signal handling and forward shutdown to the startup
+controller. Pass `startup.signal` to work that can stop early, such as health checks.
+The optional signal passed to `run` controls the interruption message in the tree.
+
+Call `cleanupStack()` in your teardown path after startup settles, even if it
+failed. Stop containers in parallel, then remove the network and any project
+resources. Here `removeConfig` is a project-provided cleanup function.
+
+```typescript
+import { createCleanupTaskRunner, parallel } from "@guardian/end-to-end-testing";
+
+function cleanupStack() {
+  const { containers, network } = resources.getOwnedResources();
+  const { step, run } = createCleanupTaskRunner(diagnostics);
+
+  return run([sequence("Cleanup", [
+    { ...parallel("Stop containers", containers.map(({ name, stop }) => step(`stop:${name}`, stop))),
+      enabled: containers.length > 0 },
+    { ...step("remove:network", async () => network?.stop()), enabled: network !== undefined },
+    step("remove:config", removeConfig),
+  ])], {});
+}
+```
+
+Set `enabled: false` on a step or group to disable it. The cleanup runner attempts
+every enabled step and returns the failure count. The caller makes teardown
+idempotent and reports cleanup failures without replacing the original startup
+error. Borrowed stacks, metadata, health checks, and image builds stay in the projects.
 
 ### Publishing to npm
 
