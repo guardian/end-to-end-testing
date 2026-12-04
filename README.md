@@ -69,11 +69,21 @@ Your project decides which services to start and what to clean up.
   or in parallel.
 
 Pass your log directory to `createStackDiagnostics`, typically `e2e-tests/target/logs`.
-Each run writes `stack.log`, captured `builds/<name>.log`, and captured
-`containers/<name>.log` under its UTC timestamp. Set `E2E_PROGRESS=plain` to
-disable the live tree or `E2E_DEBUG=1` to also stream captured output. CI and
-non-TTY runs use plain output. Register generated credentials with `addSecrets`
+Stack progress goes to `stack.log` in a timestamped directory. Attach build
+output with `diagnostics.capture("builds", name, stream)` to write `builds/<name>.log`.
+For containers, attach a log consumer before calling `.start()`:
+
+```typescript
+container.withLogConsumer((stream) => diagnostics.capture("containers", "app", stream));
+```
+
+This writes `containers/app.log`. Register generated credentials with `addSecrets`
 before logging them; redaction is best-effort, so avoid logging real credentials.
+
+Run only one live task list at a time per process. Tasks within that list can
+still run in parallel. CI and non-TTY runs use plain output. Set
+`E2E_PROGRESS=plain` to disable the live tree, or `E2E_DEBUG=1` to also stream
+captured output to the terminal.
 
 Define startup tasks with `step`, `sequence`, and `parallel`. In this example,
 the project passes two functions to `resources.startContainer()`:
