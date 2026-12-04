@@ -80,6 +80,12 @@ container.withLogConsumer((stream) => diagnostics.capture("containers", "app", s
 This writes `containers/app.log`. Register generated credentials with `addSecrets`
 before logging them; redaction is best-effort, so avoid logging real credentials.
 
+Use `diagnostics.createExtraLogDirectory(name)` to create an `extra/<name>/`
+directory for logs a service writes directly to files. For example, pass
+`diagnostics.createExtraLogDirectory("chekov")` as Chekov's `logsDir` to save
+its files under `extra/chekov/` in the current run's log directory. The helper
+does not redact these files; review them before uploading them as artifacts.
+
 Run only one live task list at a time per process. Tasks within that list can
 still run in parallel. CI and non-TTY runs use plain output. Set
 `E2E_PROGRESS=plain` to disable the live tree, or `E2E_DEBUG=1` to also stream

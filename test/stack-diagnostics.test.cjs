@@ -13,6 +13,21 @@ function logRoot(testContext) {
   return root;
 }
 
+test("creates a run-scoped directory for file logs", (testContext) => {
+  const diagnostics = createStackDiagnostics(logRoot(testContext));
+  const directory = diagnostics.createExtraLogDirectory("chekov");
+  assert.equal(directory, join(diagnostics.directory, "extra", "chekov"));
+
+  const accessLog = join(directory, "access.log");
+  writeFileSync(accessLog, "proxy log");
+  assert.equal(diagnostics.createExtraLogDirectory("chekov"), directory);
+  assert.equal(readFileSync(accessLog, "utf8"), "proxy log");
+
+  for (const name of ["", ".", "..", "../chekov", "nested\\chekov"]) {
+    assert.throws(() => diagnostics.createExtraLogDirectory(name), /single path component/);
+  }
+});
+
 test("redacts credentials across stream chunks and in debug output", async (testContext) => {
   const diagnostics = createStackDiagnostics(logRoot(testContext), { debug: true });
   const output = testContext.mock.method(process.stdout, "write", () => true);

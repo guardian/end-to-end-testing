@@ -84,10 +84,21 @@ export function createStackDiagnostics(logRoot: string, {
     }
   }
 
-  function capture(category: "builds" | "containers", name: string, stream: Readable): void {
+  function validateLogName(name: string): void {
     if (!name || name === "." || name === ".." || /[/\\\0]/.test(name)) {
-      throw new Error("Log name must be a single file name");
+      throw new Error("Log name must be a single path component");
     }
+  }
+
+  function createExtraLogDirectory(name: string): string {
+    validateLogName(name);
+    const logDirectory = path.join(directory, "extra", name);
+    fs.mkdirSync(logDirectory, { recursive: true, mode: 0o700 });
+    return logDirectory;
+  }
+
+  function capture(category: "builds" | "containers", name: string, stream: Readable): void {
+    validateLogName(name);
     const file = path.join(directory, category, `${name}.log`);
     append(file, `${new Date().toISOString()} ${redact(name)} log attached\n`);
     if (stream.readableEncoding !== "utf8") stream.setEncoding("utf8");
@@ -128,5 +139,5 @@ export function createStackDiagnostics(logRoot: string, {
   }
 
   log(`diagnostics: ${directory}`);
-  return { runId, directory, live, log, error, recordStep, capture, addSecrets, flush };
+  return { runId, directory, live, log, error, recordStep, capture, createExtraLogDirectory, addSecrets, flush };
 }
