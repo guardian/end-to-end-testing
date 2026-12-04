@@ -95,7 +95,7 @@ const resources = createStackResourceTracker();
 const startup = new AbortController();
 const { step, run } = createStartupTaskRunner<{ network?: StartedNetwork }>(diagnostics, startup);
 
-await run([sequence("Startup", [
+const startupTasks = [sequence("Startup", [
   step("create:network", async (ctx) => {
     ctx.network = await resources.startNetwork(() => new Network().start());
   }),
@@ -103,8 +103,10 @@ await run([sequence("Startup", [
     if (!network) throw new Error("Expected the stack network");
     await resources.startContainer("app", () => startApp(network, diagnostics), removeFailedAppStart);
   }),
-])], {});
+])];
 ```
+
+The next example runs these tasks and shows how to clean up if startup fails.
 
 The tracker registers the fallback before calling `startApp`. If startup
 succeeds, it uses the returned handle's `stop()` instead during teardown.
@@ -117,30 +119,45 @@ settle. Entry points own signal handling and forward shutdown to the startup
 controller. Pass `startup.signal` to work that can stop early, such as health checks.
 The optional signal passed to `run` controls the interruption message in the tree.
 
-Call `cleanupStack()` in your teardown path after startup settles, even if it
-failed. Stop containers in parallel, then remove the network and any project
-resources. Here `removeConfig` is a project-provided cleanup function.
+After startup settles, stop containers in parallel, then remove the network and
+any project resources. Here `removeConfig` is a project-provided cleanup function
+that can run even if startup failed before creating the config.
 
 ```typescript
 import { createCleanupTaskRunner, parallel } from "@guardian/end-to-end-testing";
 
-function cleanupStack() {
+async function cleanupStack() {
   const { containers, network } = resources.getOwnedResources();
   const { step, run } = createCleanupTaskRunner(diagnostics);
 
-  return run([sequence("Cleanup", [
-    { ...parallel("Stop containers", containers.map(({ name, stop }) => step(`stop:${name}`, stop))),
-      enabled: containers.length > 0 },
-    { ...step("remove:network", async () => network?.stop()), enabled: network !== undefined },
-    step("remove:config", removeConfig),
-  ])], {});
+  try {
+    const failures = await run([sequence("Cleanup", [
+      { ...parallel("Stop containers", containers.map(({ name, stop }) => step(`stop:${name}`, stop))),
+        enabled: containers.length > 0 },
+      { ...step("remove:network", async () => network?.stop()), enabled: network !== undefined },
+      step("remove:config", removeConfig),
+    ])], {});
+    if (failures > 0) throw new Error(`Stack cleanup failed. See ${diagnostics.directory}/stack.log`);
+  } finally {
+    diagnostics.flush();
+  }
+}
+
+let cleanup: Promise<void> | undefined;
+const stop = () => cleanup ??= cleanupStack();
+
+try {
+  await run(startupTasks, {});
+} catch (startupError) {
+  await stop().catch((cleanupError) => diagnostics.error("cleanup:stack", cleanupError));
+  throw startupError;
 }
 ```
 
-Set `enabled: false` on a step or group to disable it. The cleanup runner attempts
-every enabled step and returns the failure count. The caller makes teardown
-idempotent and reports cleanup failures without replacing the original startup
-error. Borrowed stacks, metadata, health checks, and image builds stay in the projects.
+Call `stop()` from normal teardown too. The cached promise lets both paths use
+the same cleanup run. Set `enabled: false` on a step or group to disable it.
+The cleanup runner attempts every enabled step and returns the failure count.
+Borrowed stacks, metadata, health checks, and image builds stay in the projects.
 
 ### Publishing to npm
 
