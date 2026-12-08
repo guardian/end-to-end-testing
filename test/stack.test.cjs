@@ -3,15 +3,69 @@ const { execFileSync } = require("node:child_process");
 const { test } = require("node:test");
 const { setImmediate } = require("node:timers/promises");
 const { stripVTControlCharacters } = require("node:util");
+const { PassThrough } = require("node:stream");
 
 const {
   createStackResourceTracker, createStartupTaskRunner, createCleanupTaskRunner, parallel, sequence,
+  createTrackedContainerStarter,
 } = require("@guardian/end-to-end-testing");
 
 const diagnostics = {
   live: false,
   recordStep(_name, run) { return run(); },
 };
+
+test("a tracked Testcontainers start captures logs and can remove a failed attempt", async (testContext) => {
+  const runtime = require("testcontainers/build/container-runtime/clients/client.js");
+  const listContainers = testContext.mock.fn(async () => [{ Id: "partial" }, { Id: "gone" }]);
+  const remove = testContext.mock.fn(async () => { });
+  const getContainer = testContext.mock.fn((id) => ({
+    remove: id === "partial" ? remove : async () => {
+      throw Object.assign(new Error("already removed"), { statusCode: 404 });
+    },
+  }));
+  testContext.mock.method(runtime, "getContainerRuntimeClient", async () => ({
+    container: { dockerode: { listContainers, getContainer } },
+  }));
+
+  const resources = createStackResourceTracker();
+  const capture = testContext.mock.fn();
+  const startContainer = createTrackedContainerStarter(resources, { capture });
+  const stream = new PassThrough();
+  const failure = new Error("readiness failed");
+  let labels;
+
+  await assert.rejects(startContainer("app", {
+    withLabels(value) { labels = value; },
+    withLogConsumer(consume) { consume(stream); },
+    async start() {
+      assert.equal(resources.getOwnedResources().containers.length, 1);
+      assert.deepEqual(capture.mock.calls[0].arguments, ["containers", "app", stream]);
+      throw failure;
+    },
+  }), (error) => error === failure);
+
+  assert.equal(listContainers.mock.callCount(), 0);
+  await resources.getOwnedResources().containers[0].stop();
+  const [[label, attempt]] = Object.entries(labels);
+  assert.ok(attempt);
+  assert.deepEqual(listContainers.mock.calls[0].arguments, [{ all: true, filters: { label: [`${label}=${attempt}`] } }]);
+  assert.deepEqual(getContainer.mock.calls.map(({ arguments: [id] }) => id), ["partial", "gone"]);
+  assert.deepEqual(remove.mock.calls[0].arguments, [{ force: true, v: true }]);
+});
+
+test("a tracked Testcontainers start rejects without tracking or starting when already aborted", async () => {
+  const resources = createStackResourceTracker();
+  const reason = new Error("startup aborted");
+  const startContainer = createTrackedContainerStarter(resources, { capture() { } }, AbortSignal.abort(reason));
+
+  await assert.rejects(startContainer("app", {
+    withLabels() { },
+    withLogConsumer() { },
+    async start() { assert.fail("aborted container must not start"); },
+  }), (error) => error === reason);
+  assert.equal(resources.getOwnedResources().containers.length, 0);
+});
 
 for (const interrupt of [false, true]) {
   test(`${interrupt ? "interruption" : "parallel failure"} drains startup and preserves its original error`, async () => {

@@ -71,7 +71,8 @@ Your project decides which services to start and what to clean up.
 Pass your log directory to `createStackDiagnostics`, typically `e2e-tests/target/logs`.
 Stack progress goes to `stack.log` in a timestamped directory. Attach build
 output with `diagnostics.capture("builds", name, stream)` to write `builds/<name>.log`.
-For containers, attach a log consumer before calling `.start()`:
+The tracked container starter shown below attaches container logs for you. If
+you start a container directly, attach a log consumer before calling `.start()`:
 
 ```typescript
 container.withLogConsumer((stream) => diagnostics.capture("containers", "app", stream));
@@ -92,23 +93,21 @@ still run in parallel. CI and non-TTY runs use plain output. Set
 captured output to the terminal.
 
 Define startup tasks with `step`, `sequence`, and `parallel`. In this example,
-the project passes two functions to `resources.startContainer()`:
-
-- `startApp(network, diagnostics)` configures and starts the container, then
-  returns its started handle.
-- `removeFailedAppStart()` removes any container left by that attempt if startup
-  failed before returning a handle. For example, add a unique label before
-  starting the container and use that same label to find it during cleanup.
+the project supplies `appContainer(network)`, a configured Testcontainers
+container that hasn't started yet. The tracked starter attaches logging and
+labels the attempt so it can be cleaned up even if startup fails.
 
 ```typescript
 import {
-  createStackDiagnostics, createStackResourceTracker, createStartupTaskRunner, sequence,
+  createStackDiagnostics, createStackResourceTracker, createStartupTaskRunner,
+  createTrackedContainerStarter, sequence,
 } from "@guardian/end-to-end-testing";
 import { Network, type StartedNetwork } from "testcontainers";
 
 const diagnostics = createStackDiagnostics("e2e-tests/target/logs");
 const resources = createStackResourceTracker();
 const startup = new AbortController();
+const startContainer = createTrackedContainerStarter(resources, diagnostics, startup.signal);
 const { step, run } = createStartupTaskRunner<{ network?: StartedNetwork }>(diagnostics, startup);
 
 const startupTasks = [sequence("Startup", [
@@ -117,15 +116,17 @@ const startupTasks = [sequence("Startup", [
   }),
   step("start:app", async ({ network }) => {
     if (!network) throw new Error("Expected the stack network");
-    await resources.startContainer("app", () => startApp(network, diagnostics), removeFailedAppStart);
+    await startContainer("app", appContainer(network));
   }),
 ])];
 ```
 
 The next example runs these tasks and shows how to clean up if startup fails.
 
-The tracker registers the fallback before calling `startApp`. If startup
-succeeds, it uses the returned handle's `stop()` instead during teardown.
+The tracker registers failed-start cleanup before starting the container. If
+startup succeeds, it uses the returned handle's `stop()` during teardown.
+The tracked starter replaces any existing log consumer on the container. Use
+`resources.startContainer()` directly if you need custom logging or cleanup.
 The tracker is the `resources` object returned by `createStackResourceTracker()`.
 It records the containers and network for one run. Call `resources.startNetwork()`
 at most once because the tracker holds only one network.

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import {
   ApplicationContainer, ChekovContainer, LocalAwsContainer, MockApiContainer,
   createStackDiagnostics, createStackResourceTracker, createStartupTaskRunner, createCleanupTaskRunner,
-  formatDuration, parallel, sequence,
+  createTrackedContainerStarter, formatDuration, parallel, sequence,
   type StackDiagnostics, type StackResourceTracker, type StackTask,
 } from "@guardian/end-to-end-testing";
 import { GenericContainer, type StartedTestContainer } from "testcontainers";
@@ -19,13 +19,14 @@ async function smoke() {
   try {
     const diagnostics: StackDiagnostics = createStackDiagnostics(root);
     const resources: StackResourceTracker = createStackResourceTracker();
+    const startContainer = createTrackedContainerStarter(resources, diagnostics);
     type Context = { ready: boolean; container?: StartedTestContainer };
     const { step, run } = createStartupTaskRunner<Context>(diagnostics, new AbortController());
     const tasks: StackTask<Context>[] = [sequence("Startup", [
       parallel("Services", [
         {
           ...step("start:app", async (ctx) => {
-            ctx.container = await resources.startContainer("app", () => new GenericContainer("redis:7").start(), async () => { });
+            ctx.container = await startContainer("app", new GenericContainer("redis:7"));
           }), enabled: false
         },
         { ...sequence("Optional services", [step("disabled", async () => assert.fail("disabled group ran"))]), enabled: false },
