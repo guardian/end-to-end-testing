@@ -22,6 +22,7 @@
   },
   "scripts": {
     "build": "vite build && tsc -p tsconfig.json --emitDeclarationOnly",
+    "test": "npm run build && node --test test/*.test.cjs",
     "prepack": "npm run build",
     "changeset": "npx changeset"
   },
@@ -34,5 +35,8 @@
     "testcontainers": "^12.2.1",
     "typescript": "~5.9.3",
     "vite": "^8.3.8"
+  },
+  "dependencies": {
+    "listr2": "10.2.2"
   }
 }

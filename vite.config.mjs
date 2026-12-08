@@ -22,6 +22,6 @@ export default defineConfig({
     target: "node22",
     ssr: true,
     lib: { entry: "src/index.ts", formats: ["cjs"], fileName: () => "index.js" },
-    rolldownOptions: { external: ["testcontainers"] },
+    rolldownOptions: { external: ["listr2", "testcontainers"] },
   },
 });
