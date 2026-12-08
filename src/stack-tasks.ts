@@ -1,5 +1,6 @@
 import { Listr, PRESET_TIMER, type ListrTask } from "listr2";
 import type { StackDiagnostics } from "./stack-diagnostics";
+import type { StackResourceTracker } from "./stack-lifecycle";
 import { StackRenderer } from "./stack-renderer";
 
 type Diagnostics = Pick<StackDiagnostics, "live" | "recordStep">;
@@ -86,11 +87,24 @@ export function createStartupTaskRunner<Context extends object>(diagnostics: Dia
 }
 
 export function createCleanupTaskRunner<Context extends object>(diagnostics: Diagnostics) {
+  const cleanupStep = step<Context>;
+
+  function ownedResourceSteps(resources: StackResourceTracker): StackTask<Context>[] {
+    const { containers, network } = resources.getOwnedResources();
+    return [
+      {
+        ...parallel("Stop containers", containers.map(({ name, stop }) => cleanupStep(`stop:${name}`, stop))),
+        enabled: containers.length > 0,
+      },
+      { ...cleanupStep("remove:network", async () => network?.stop()), enabled: network !== undefined },
+    ];
+  }
+
   async function run(tasks: StackTask<Context>[], ctx: Context, shutdownSignal?: AbortSignal): Promise<number> {
     const list = createList(diagnostics, toListrTasks(tasks, diagnostics), ctx, shutdownSignal);
     await list.run();
     return list.errors.length;
   }
 
-  return { step: step<Context>, run };
+  return { step: cleanupStep, run, ownedResourceSteps };
 }

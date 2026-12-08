@@ -70,7 +70,7 @@ for (const interrupt of [false, true]) {
 
 test("cleanup waits for all container stops before removing the network and counts each failure once", async () => {
   const resources = createStackResourceTracker();
-  const { step, run } = createCleanupTaskRunner(diagnostics);
+  const { step, run, ownedResourceSteps } = createCleanupTaskRunner(diagnostics);
   const stops = [];
   const finishSlowStop = Promise.withResolvers();
   const removeFailedStart = async () => assert.fail("unexpected failed-start cleanup");
@@ -85,13 +85,8 @@ test("cleanup waits for all container stops before removing the network and coun
     async stop() { stops.push("slow"); await finishSlowStop.promise; },
   }), removeFailedStart);
 
-  const { containers, network } = resources.getOwnedResources();
-
-  assert.ok(network);
-
   const stopped = run([sequence("Cleanup", [
-    parallel("Stop containers", containers.map(({ name, stop }) => step(name, stop))),
-    step("remove:network", () => network.stop()),
+    ...ownedResourceSteps(resources),
     step("remove:config", async () => { stops.push("config"); }),
   ])], {});
   await setImmediate();

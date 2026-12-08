@@ -135,22 +135,20 @@ settle. Entry points own signal handling and forward shutdown to the startup
 controller. Pass `startup.signal` to work that can stop early, such as health checks.
 The optional signal passed to `run` controls the interruption message in the tree.
 
-After startup settles, stop containers in parallel, then remove the network and
-any project resources. Here `removeConfig` is a project-provided cleanup function
+After startup settles, use `ownedResourceSteps(resources)` to build steps that
+stop tracked containers in parallel, then remove the network. Add any project
+cleanup to the same list. Here `removeConfig` is a project-provided function
 that can run even if startup failed before creating the config.
 
 ```typescript
-import { createCleanupTaskRunner, parallel } from "@guardian/end-to-end-testing";
+import { createCleanupTaskRunner } from "@guardian/end-to-end-testing";
 
 async function cleanupStack() {
-  const { containers, network } = resources.getOwnedResources();
-  const { step, run } = createCleanupTaskRunner(diagnostics);
+  const { step, run, ownedResourceSteps } = createCleanupTaskRunner(diagnostics);
 
   try {
     const failures = await run([sequence("Cleanup", [
-      { ...parallel("Stop containers", containers.map(({ name, stop }) => step(`stop:${name}`, stop))),
-        enabled: containers.length > 0 },
-      { ...step("remove:network", async () => network?.stop()), enabled: network !== undefined },
+      ...ownedResourceSteps(resources),
       step("remove:config", removeConfig),
     ])], {});
     if (failures > 0) throw new Error(`Stack cleanup failed. See ${diagnostics.directory}/stack.log`);
