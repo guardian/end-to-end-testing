@@ -1,5 +1,17 @@
 # @guardian/end-to-end-testing
 
+## 0.4.0
+
+### Minor Changes
+
+- c482cb2: Add config for Chekov routing. Add container classes for Chekov, Mocked API and Local AWS services.
+- 84ce933: Add `baseDomain` option to ApplicationContainer to resolve `*.<baseDomain>` to the Docker host
+- 3fc8193: Add shared e2e stack diagnostics, owned Testcontainers resource cleanup, and a Listr2 startup and cleanup runner with plain and live progress output.
+
+### Patch Changes
+
+- 338b4c4: Add default values for Ivy / Coursier cache directories
+
 ## 0.3.0
 
 ### Minor Changes
