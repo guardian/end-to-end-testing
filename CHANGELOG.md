@@ -1,5 +1,11 @@
 # @guardian/end-to-end-testing
 
+## 0.4.1
+
+### Patch Changes
+
+- e2bace8: Preserve each startup step's own error in diagnostics during parallel e2e startup.
+
 ## 0.4.0
 
 ### Minor Changes

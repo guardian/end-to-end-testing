@@ -1,6 +1,6 @@
 {
   "name": "@guardian/end-to-end-testing",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Shared Docker images and Testcontainers building blocks for end-to-end stacks.",
   "type": "commonjs",
   "main": "./dist/index.js",
