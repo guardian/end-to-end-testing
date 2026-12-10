@@ -55,14 +55,7 @@ function toListrTasks<Context>(
           return;
         }
         try {
-          await diagnostics.recordStep(title, async () => {
-            try {
-              return await definition.run(ctx);
-            } catch (error) {
-              startup?.signal.throwIfAborted();
-              throw error;
-            }
-          }, { plainOnly: true });
+          await diagnostics.recordStep(title, () => definition.run(ctx), { plainOnly: true });
         } catch (error) {
           startup?.abort(error);
           throw error ?? new Error(`${title} failed`);

@@ -71,13 +71,28 @@ for (const interrupt of [false, true]) {
   test(`${interrupt ? "interruption" : "parallel failure"} drains startup and preserves its original error`, async () => {
     const resources = createStackResourceTracker();
     const startup = new AbortController();
-    const { step, run } = createStartupTaskRunner(diagnostics, startup);
+    const stepFailures = new Map();
+    const { step, run } = createStartupTaskRunner({
+      ...diagnostics,
+      async recordStep(name, execute) {
+        try {
+          return await execute();
+        } catch (error) {
+          stepFailures.set(name, error);
+          throw error;
+        }
+      },
+    }, startup);
     const slowStart = Promise.withResolvers();
     const releaseStart = Promise.withResolvers();
+    const lateStart = Promise.withResolvers();
+    const rejectLate = Promise.withResolvers();
     const rejectPartial = Promise.withResolvers();
     const stops = [];
     let pendingRan = false;
     const failure = new Error(interrupt ? "interrupted by SIGINT" : "build failed");
+    const partialFailure = interrupt ? new DOMException("operation aborted", "AbortError") : failure;
+    const lateFailure = new Error("mock API failed");
 
     const started = run([
       parallel("Stack components", [
@@ -91,9 +106,14 @@ for (const interrupt of [false, true]) {
         ]),
         step("start:partial", () => resources.startContainer("partial", async () => {
           await slowStart.promise;
-          if (!interrupt) throw failure;
+          await lateStart.promise;
+          if (!interrupt) throw partialFailure;
           return rejectPartial.promise;
         }, async () => { stops.push("partial"); })),
+        step("start:late", async () => {
+          lateStart.resolve();
+          return rejectLate.promise;
+        }),
       ]),
     ], {}).finally(async () => {
       const { containers } = resources.getOwnedResources();
@@ -106,19 +126,24 @@ for (const interrupt of [false, true]) {
     if (interrupt) {
       await setImmediate();
       startup.abort(failure);
-      rejectPartial.reject(new DOMException("operation aborted", "AbortError"));
+      rejectPartial.reject(partialFailure);
     }
 
     await setImmediate();
 
     assert.equal(startup.signal.reason, failure);
     assert.deepEqual(stops, []);
+    rejectLate.reject(lateFailure);
     releaseStart.resolve();
 
     await rejected;
 
     assert.equal(pendingRan, false);
     assert.deepEqual(stops.sort(), ["partial", "slow"]);
+    assert.deepEqual(stepFailures, new Map([
+      ["start:partial", partialFailure],
+      ["start:late", lateFailure],
+    ]));
   });
 }
 
