@@ -25,6 +25,7 @@ jobs:
     needs: publish-images
     env:
       APPLICATION_IMAGE_TAG: ${{ needs.publish-images.outputs.tag }}
+      OIDC_PROVIDER_IMAGE_TAG: ${{ needs.publish-images.outputs.oidc-provider-tag }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -34,12 +35,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - run: npm ci && npm run typecheck
+        working-directory: container-images/oidc-provider
 
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [publish-images, test]
     env:
       APPLICATION_IMAGE_TAG: ${{ needs.publish-images.outputs.tag }}
+      OIDC_PROVIDER_IMAGE_TAG: ${{ needs.publish-images.outputs.oidc-provider-tag }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -72,6 +76,7 @@ jobs:
     needs: [publish-images, test]
     env:
       APPLICATION_IMAGE_TAG: ${{ needs.publish-images.outputs.tag }}
+      OIDC_PROVIDER_IMAGE_TAG: ${{ needs.publish-images.outputs.oidc-provider-tag }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
