@@ -1,0 +1,25 @@
+{
+  "name": "local-oidc-provider",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A small oidc provider. FOR DEV AND TEST USE ONLY",
+  "main": "app.ts",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node app.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "oidc-provider": "^9.15.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/oidc-provider": "^9.16.1",
+    "typescript": "~5.9.3"
+  },
+  "type": "module"
+}

@@ -45,6 +45,57 @@ From the repository root, with Docker BuildKit available:
 docker build -f container-images/application.Dockerfile -t end-to-end-testing/application:local container-images
 ```
 
+## OIDC Provider Image
+
+[container-images/oidc-provider.Dockerfile](container-images/oidc-provider.Dockerfile)
+packages a small [oidc-provider](https://github.com/panva/node-oidc-provider)
+server, extracted from Grid's `dev/oidc-provider`, for local development and
+end-to-end tests only. The source is in [container-images/oidc-provider](container-images/oidc-provider).
+Any login matching a configured user's email is accepted without a password.
+
+It is configured with environment variables, all required:
+
+| Variable | Description |
+| --- | --- |
+| `OIDC_PORT` | Listening port. |
+| `OIDC_ISSUER` | Issuer URL. |
+| `OIDC_CLIENT_ID` | The single registered client's ID. |
+| `OIDC_CLIENT_SECRET` | The client's secret. |
+| `OIDC_REDIRECT_URIS` | Comma-separated redirect URIs allowed for the client. |
+| `OIDC_USERS_FILE` | Path to a JSON array of `{ email, firstName, lastName }`. |
+
+It is published like the application image, under
+`ghcr.io/guardian/end-to-end-testing/oidc-provider`. Its `dev-` tag hashes the
+inputs listed in [scripts/image-input-hash.mjs](scripts/image-input-hash.mjs);
+update that list if the image copies new files. The package embeds the tag
+through `OIDC_PROVIDER_IMAGE_TAG`.
+
+```sh
+docker build -f container-images/oidc-provider.Dockerfile -t end-to-end-testing/oidc-provider:local container-images/oidc-provider
+```
+
+Use `OidcProviderContainer` to run it in a stack:
+
+```typescript
+import { OidcProviderContainer } from "@guardian/end-to-end-testing";
+
+const oidc = await new OidcProviderContainer({
+  name: "oidc",
+  network,
+  hostname: "oidc.local.dev-gutools.co.uk",
+  issuer: "https://oidc.local.dev-gutools.co.uk",
+  clientId: "client",
+  clientSecret: "secret",
+  redirectUris: ["https://media-auth.local.dev-gutools.co.uk/oauthCallback"],
+  usersFile: "dev/config/users.json",
+}).start();
+```
+
+`usersFile` is a host path to a JSON array of `{ email, firstName, lastName }`;
+it is copied into the container at startup.
+The container listens on port 9014 and waits for `/.well-known/openid-configuration` to return 200.
+The provider trusts `X-Forwarded-*` headers, so it can sit behind Chekov.
+
 ## TypeScript Package
 
 Requires Node.js 22.22 or newer. From the repository root:
