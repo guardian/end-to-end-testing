@@ -62,7 +62,20 @@ It is configured with environment variables, all required:
 | `OIDC_CLIENT_ID` | The single registered client's ID. |
 | `OIDC_CLIENT_SECRET` | The client's secret. |
 | `OIDC_REDIRECT_URIS` | Comma-separated redirect URIs allowed for the client. |
-| `OIDC_USERS_FILE` | Path to a JSON array of `{ email, firstName, lastName }`. |
+| `OIDC_USERS_FILE` | Path to a JSON array of `{ email, firstName, lastName, multifactor? }`. |
+
+Setting `TWO_FACTOR_AUTH_GROUP_ID` also starts a mock of the Google APIs that
+[pan-domain-authentication](https://github.com/guardian/pan-domain-authentication)
+calls for its 2FA group check: `POST /token` returns a dummy access token, and
+`GET /admin/directory/v1/groups/{group}/hasMember/{email}` reports membership for
+users with `multifactor: true` when `{group}` matches. It serves HTTPS with a
+certificate that `openssl` issues at startup from the local CA, and then needs:
+
+| Variable | Description |
+| --- | --- |
+| `GOOGLE_API_HOSTNAMES` | Comma-separated hostnames for the mock's certificate. |
+| `GOOGLE_API_CAROOT` | Directory holding the local CA's `rootCA.pem` and `rootCA-key.pem`. |
+| `GOOGLE_API_PORT` | HTTPS listening port. |
 
 It is published like the application image, under
 `ghcr.io/guardian/end-to-end-testing/oidc-provider`. Its `dev-` tag hashes the
@@ -82,19 +95,42 @@ import { OidcProviderContainer } from "@guardian/end-to-end-testing";
 const oidc = await new OidcProviderContainer({
   name: "oidc",
   network,
-  hostname: "oidc.local.dev-gutools.co.uk",
-  issuer: "https://oidc.local.dev-gutools.co.uk",
+  hostname: "oidc",
+  domain: "local.dev-gutools.co.uk",
   clientId: "client",
   clientSecret: "secret",
-  redirectUris: ["https://media-auth.local.dev-gutools.co.uk/oauthCallback"],
-  usersFile: "dev/config/users.json",
+  allowedRedirectUris: ["https://media-auth.local.dev-gutools.co.uk/oauthCallback"],
+  userListPath: "dev/config/users.json",
 }).start();
 ```
 
-`usersFile` is a host path to a JSON array of `{ email, firstName, lastName }`;
-it is copied into the container at startup.
-The container listens on port 9014 and waits for `/.well-known/openid-configuration` to return 200.
+`userListPath` is a host path to a JSON array of `{ email, firstName, lastName, multifactor? }`;
+it is copied into the container at startup. The issuer is `https://<hostname>.<domain>`.
+The container listens on port 8080 and waits for `/.well-known/openid-configuration` to return 200.
 The provider trusts `X-Forwarded-*` headers, so it can sit behind Chekov.
+
+To let an application run pan-domain-authentication's 2FA check against the mock,
+set `twoFactorAuthGroupId` with the local CA's `caRootCertFile` and `caRootKeyFile`,
+then pass the started container's IP address to the application's
+`ApplicationContainer` as `mockedTwoFactorCheckApi`:
+
+```typescript
+const oidc = await new OidcProviderContainer({
+  // ...as above
+  twoFactorAuthGroupId: "2fa_enforce@guardian.co.uk",
+  caRootCertFile: "/path/to/mkcert/rootCA.pem",
+  caRootKeyFile: "/path/to/mkcert/rootCA-key.pem",
+}).start();
+
+const app = new ApplicationContainer({
+  // ...
+  mockedTwoFactorCheckApi: oidc.getIpAddress(network.getName()),
+});
+```
+
+The CA files are copied into the container, readable by its non-root user. The
+mock listens on port 443, and the container also waits for its `/healthcheck`.
+The application must trust the local CA, e.g. through its `caRootCertFile`.
 
 ## TypeScript Package
 
@@ -310,6 +346,7 @@ along with any backing services the application needs on the network.
 | `projectExcludePaths` | No | Container paths, either absolute or relative to `projectContainerPath`, masked with empty tmpfs mounts, so host build output (e.g. `node_modules`, `target`) is not shared with the container. |
 | `caRootCertFile` | No | Host path to a local CA `rootCA.pem`. It is copied into the container and installed with `mkcert -install` at startup. |
 | `baseDomain` | No | Resolves `<baseDomain>` and all its subdomains to the Docker host (`host-gateway`) via a dnsmasq resolver inside the container; other names resolve as usual. |
+| `mockedTwoFactorCheckApi` | No | IP address of an `OidcProviderContainer` running the 2FA check mock. Maps `oauth2.googleapis.com` and `admin.googleapis.com` to it in `/etc/hosts`. |
 | `coursierCacheDir` | No | Host directory bind-mounted at `/root/.cache/coursier/v1`. If omitted, uses the `DEVENV_COURSIER_CACHE_MOUNT_DIR` environment variable, otherwise `/mnt/coursier-cache` if it exists. |
 | `ivyCacheDir` | No | Host directory bind-mounted at `/root/.ivy2/cache`. If omitted, uses the `DEVENV_IVY_CACHE_MOUNT_DIR` environment variable, otherwise `/mnt/ivy-cache` if it exists. |
 | `npmCacheDir` | No | Host directory bind-mounted at `/root/.npm/_cacache`. |

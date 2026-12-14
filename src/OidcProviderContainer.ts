@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
 import { Wait } from "testcontainers";
+import { TWO_FACTOR_CHECK_API_HOSTNAMES } from "./ApplicationContainer";
 import { defaultOidcProviderImage } from "./BaseImages";
 import { EndToEndTestContainer, EndToEndTestContainerOptions } from "./EndToEndTestContainer";
 
@@ -10,7 +11,15 @@ export interface OidcProviderContainerOptions extends EndToEndTestContainerOptio
   allowedRedirectUris: string[];
   clientId?: string;
   clientSecret?: string;
+  /** Enables the mocked Google 2FA check API; users with `multifactor: true` are members of this group. */
+  twoFactorAuthGroupId?: string;
+  /** Local CA certificate that signs the mocked Google API's TLS certificate. */
+  caRootCertFile?: string;
+  /** Private key of the local CA. */
+  caRootKeyFile?: string;
 }
+
+const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
 
 export class OidcProviderContainer extends EndToEndTestContainer {
 
@@ -24,6 +33,9 @@ export class OidcProviderContainer extends EndToEndTestContainer {
     allowedRedirectUris,
     clientId = "e2e-test-client",
     clientSecret = "e2e-test-secret",
+    twoFactorAuthGroupId,
+    caRootCertFile,
+    caRootKeyFile,
   }: OidcProviderContainerOptions) {
     if (!hostname.trim()) {
       throw new Error("A hostname is required");
@@ -40,15 +52,30 @@ export class OidcProviderContainer extends EndToEndTestContainer {
     if (allowedRedirectUris.length === 0 || allowedRedirectUris.some((uri) => !uri.trim() || uri.includes(","))) {
       throw new Error("At least one redirect URI is required; none may be blank or contain a comma");
     }
+    if (twoFactorAuthGroupId !== undefined) {
+      if (!twoFactorAuthGroupId.trim()) {
+        throw new Error("twoFactorAuthGroupId must not be blank");
+      }
+      if (!caRootCertFile || !isFile(caRootCertFile)) {
+        throw new Error(`caRootCertFile is required with twoFactorAuthGroupId; not found: ${caRootCertFile}`);
+      }
+      if (!caRootKeyFile || !isFile(caRootKeyFile)) {
+        throw new Error(`caRootKeyFile is required with twoFactorAuthGroupId; not found: ${caRootKeyFile}`);
+      }
+    }
     const issuer = `https://${hostname}.${domain}`;
-    const port = 80;
+    const port = 8080;
+    const mockGoogleApiPort = 443;
     const containerUsersFile = "/etc/oidc-provider/users.json";
+    const containerCaRootPath = "/etc/local-ca";
     super({ image, name, network });
 
     this.withLabels({
         "devcontainer.hostname": hostname,
         "devcontainer.application.port": String(port),
         "chekov.aliases": hostname,
+        // Chekov ignores the plain alias label once the 2FA mock exposes a second port.
+        [`chekov.aliases.${port}`]: hostname,
       })
       .withEnvironment({
         OIDC_PORT: String(port),
@@ -68,5 +95,24 @@ export class OidcProviderContainer extends EndToEndTestContainer {
         Wait.forHttp("/.well-known/openid-configuration", port).forStatusCode(200),
       )
       .withStartupTimeout(2 * 60 * 1000);
+
+    if (twoFactorAuthGroupId && caRootCertFile && caRootKeyFile) {
+      this.withEnvironment({
+          TWO_FACTOR_AUTH_GROUP_ID: twoFactorAuthGroupId,
+          GOOGLE_API_HOSTNAMES: TWO_FACTOR_CHECK_API_HOSTNAMES.join(","),
+          GOOGLE_API_CAROOT: containerCaRootPath,
+          GOOGLE_API_PORT: String(mockGoogleApiPort),
+        })
+        // Copied rather than bind-mounted so the image's non-root user can read the key.
+        .withCopyFilesToContainer([
+          { source: caRootCertFile, target: `${containerCaRootPath}/rootCA.pem`, mode: 0o444 },
+          { source: caRootKeyFile, target: `${containerCaRootPath}/rootCA-key.pem`, mode: 0o444 },
+        ])
+        .withExposedPorts(mockGoogleApiPort)
+        .withWaitStrategy(Wait.forAll([
+          Wait.forHttp("/.well-known/openid-configuration", port).forStatusCode(200),
+          Wait.forHttp("/healthcheck", mockGoogleApiPort).usingTls().allowInsecure().forStatusCode(200),
+        ]));
+    }
   }
 }

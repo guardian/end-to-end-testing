@@ -4,6 +4,8 @@ export interface User {
   email: string;
   firstName: string;
   lastName: string;
+  /** Whether the mock Google Directory API reports the user as in the 2FA group. */
+  multifactor?: boolean;
 }
 
 export const createFindAccount = (userList: User[]) => {

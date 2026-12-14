@@ -10,6 +10,7 @@ export const OIDC_PROVIDER_IMAGE_INPUTS = [
   "oidc-provider/.dockerignore",
   "oidc-provider/app.ts",
   "oidc-provider/find-account.ts",
+  "oidc-provider/google-api-mock.ts",
   "oidc-provider/make-provider.ts",
   "oidc-provider/package-lock.json",
   "oidc-provider/package.json",
