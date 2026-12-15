@@ -1,23 +1,14 @@
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
-import { imageInputHash, OIDC_PROVIDER_IMAGE_INPUTS } from "./scripts/image-input-hash.mjs";
+import { devImageTags } from "./scripts/image-tags.mts";
 
-function localImageTag() {
-  const digest = createHash("sha256");
-  for (const file of ["application-entrypoint.sh", "application.Dockerfile"]) {
-    const contents = readFileSync(new URL(`./container-images/${file}`, import.meta.url));
-    digest.update(createHash("sha256").update(contents).digest());
-  }
-  return `dev-${digest.digest("hex")}`;
-}
+const devTags = devImageTags();
 
-const tag = process.env.APPLICATION_IMAGE_TAG ?? localImageTag();
+const tag = process.env.APPLICATION_IMAGE_TAG ?? devTags["application-tag"];
 if (!/^(?:sha-[0-9a-f]{40}|dev-[0-9a-f]{64})$/.test(tag)) {
   throw new Error("Expected APPLICATION_IMAGE_TAG to be sha-<commit SHA> or dev-<image input hash>");
 }
 
-const oidcProviderTag = process.env.OIDC_PROVIDER_IMAGE_TAG ?? `dev-${imageInputHash(OIDC_PROVIDER_IMAGE_INPUTS)}`;
+const oidcProviderTag = process.env.OIDC_PROVIDER_IMAGE_TAG ?? devTags["oidc-provider-tag"];
 if (!/^(?:sha-[0-9a-f]{40}|dev-[0-9a-f]{64})$/.test(oidcProviderTag)) {
   throw new Error("Expected OIDC_PROVIDER_IMAGE_TAG to be sha-<commit SHA> or dev-<image input hash>");
 }

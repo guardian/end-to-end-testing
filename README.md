@@ -22,16 +22,18 @@ to `docker run`, or use `.withCommand([...])` on `ApplicationContainer`.
 
 On every push to `main`, CI tags the image `sha-<full-commit-id>` using the
 pushed commit. Other runs use `dev-<image-input-hash>`, derived
-from the Dockerfile and entrypoint script. For either tag,
+from the Dockerfile and its build context, [container-images/application](container-images/application). For either tag,
 CI skips publication if GHCR confirms it exists; otherwise it builds and pushes
 for `linux/amd64` and `linux/arm64`. Fork and Dependabot PRs do not publish.
 
 The image workflow returns the tag to CI, which passes it to package builds
 through `APPLICATION_IMAGE_TAG`. Vite embeds this value in the library bundle;
 consumers do not need to set it. Local builds without that variable use the
-same calculation as GitHub Actions `hashFiles`: SHA-256 of the two binary
-file digests in filename order. This is not an image digest: rebuilding the
-same inputs can pick up updated base images or tools.
+same `dev-` tag as CI, computed by [scripts/image-tags.mts](scripts/image-tags.mts):
+SHA-256 over the Dockerfile and every file in the build context except
+`node_modules`, by path and content. This is not an image digest:
+rebuilding the same inputs can pick up updated base images or tools. Run
+`node scripts/image-tags.mts` to print both images' `dev-` tags.
 
 Publishing uses `GITHUB_TOKEN` with `packages: write`. Enable Actions and package
 creation for the repository. The published image is public, so Docker and
@@ -42,7 +44,7 @@ Testcontainers can pull it without authentication both locally and in CI.
 From the repository root, with Docker BuildKit available:
 
 ```sh
-docker build -f container-images/application.Dockerfile -t end-to-end-testing/application:local container-images
+docker build -f container-images/application.Dockerfile -t end-to-end-testing/application:local container-images/application
 ```
 
 ## OIDC Provider Image
@@ -79,9 +81,9 @@ certificate that `openssl` issues at startup from the local CA, and then needs:
 | `MOCK_GOOGLE_API_PORT` | HTTPS listening port. |
 
 It is published like the application image, under
-`ghcr.io/guardian/end-to-end-testing/oidc-provider`. Its `dev-` tag hashes the
-inputs listed in [scripts/image-input-hash.mjs](scripts/image-input-hash.mjs);
-update that list if the image copies new files. The package embeds the tag
+`ghcr.io/guardian/end-to-end-testing/oidc-provider`. Its `dev-` tag is computed
+the same way, over the Dockerfile and [container-images/oidc-provider](container-images/oidc-provider).
+The package embeds the tag
 through `OIDC_PROVIDER_IMAGE_TAG`.
 
 ```sh

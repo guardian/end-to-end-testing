@@ -26,6 +26,14 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .tool-versions
+
+      - name: Application and OIDC provider dev image tags
+        id: dev-tags
+        run: node scripts/image-tags.mts >> "$GITHUB_OUTPUT"
+
       - name: Application image metadata
         id: application-meta
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051
@@ -34,12 +42,8 @@ jobs:
           tags: >-
             ${{ github.event_name == 'push' && github.ref == 'refs/heads/main'
                 && 'type=sha,format=long'
-              || format('type=raw,value=dev-{0}', hashFiles('container-images/application-entrypoint.sh', 'container-images/application.Dockerfile')) }}
+              || format('type=raw,value={0}', steps.dev-tags.outputs.application-tag) }}
           flavor: latest=false
-
-      - name: OIDC provider image input hash
-        id: oidc-provider-hash
-        run: echo "hash=$(node scripts/image-input-hash.mjs)" >> "$GITHUB_OUTPUT"
 
       - name: OIDC provider image metadata
         id: oidc-provider-meta
@@ -49,7 +53,7 @@ jobs:
           tags: >-
             ${{ github.event_name == 'push' && github.ref == 'refs/heads/main'
                 && 'type=sha,format=long'
-              || format('type=raw,value=dev-{0}', steps.oidc-provider-hash.outputs.hash) }}
+              || format('type=raw,value={0}', steps.dev-tags.outputs.oidc-provider-tag) }}
           flavor: latest=false
 
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130
@@ -93,7 +97,7 @@ jobs:
         if: steps.application-lookup.outputs.publish == 'true'
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
         with:
-          context: container-images
+          context: container-images/application
           file: container-images/application.Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
