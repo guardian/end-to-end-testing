@@ -24,7 +24,7 @@ jobs:
   test:
     needs: publish-images
     env:
-      APPLICATION_IMAGE_TAG: ${{ needs.publish-images.outputs.tag }}
+      APPLICATION_IMAGE_TAG: ${{ needs.publish-images.outputs.application-tag }}
       OIDC_PROVIDER_IMAGE_TAG: ${{ needs.publish-images.outputs.oidc-provider-tag }}
     runs-on: ubuntu-latest
     steps:
@@ -42,7 +42,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [publish-images, test]
     env:
-      APPLICATION_IMAGE_TAG: ${{ needs.publish-images.outputs.tag }}
+      APPLICATION_IMAGE_TAG: ${{ needs.publish-images.outputs.application-tag }}
       OIDC_PROVIDER_IMAGE_TAG: ${{ needs.publish-images.outputs.oidc-provider-tag }}
     runs-on: ubuntu-latest
     permissions:
@@ -75,7 +75,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     needs: [publish-images, test]
     env:
-      APPLICATION_IMAGE_TAG: ${{ needs.publish-images.outputs.tag }}
+      APPLICATION_IMAGE_TAG: ${{ needs.publish-images.outputs.application-tag }}
       OIDC_PROVIDER_IMAGE_TAG: ${{ needs.publish-images.outputs.oidc-provider-tag }}
     runs-on: ubuntu-latest
     permissions:
