@@ -13,3 +13,5 @@ export type { StackResourceTracker } from "./stack-lifecycle";
 export { createCleanupTaskRunner, createStartupTaskRunner, parallel, sequence } from "./stack-tasks";
 export type { StackTask } from "./stack-tasks";
 export { createTrackedContainerStarter } from "./tracked-container-starter";
+export { waitForHttpReady, withContainerExitWatch } from "./readiness";
+export type { HttpReadinessOptions, ContainerExitWatchOptions } from "./readiness";

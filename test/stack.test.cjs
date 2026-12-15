@@ -7,13 +7,119 @@ const { PassThrough } = require("node:stream");
 
 const {
   createStackResourceTracker, createStartupTaskRunner, createCleanupTaskRunner, parallel, sequence,
-  createTrackedContainerStarter,
+  createTrackedContainerStarter, waitForHttpReady, withContainerExitWatch,
 } = require("@guardian/end-to-end-testing");
 
 const diagnostics = {
   live: false,
   recordStep(_name, run) { return run(); },
 };
+
+test("HTTP readiness retries network errors and nonmatching statuses", async (context) => {
+  const erroredBody = new ReadableStream({
+    start(controller) { controller.error(new Error("response body connection lost")); },
+  });
+  const attempts = [
+    new TypeError("not listening"),
+    new Response(null, { status: 204 }),
+    new Response(erroredBody, { status: 503 }),
+    new Response(null, { status: 200 }),
+  ];
+  const fetch = context.mock.method(globalThis, "fetch", async () => {
+    const next = attempts.shift();
+    if (next instanceof Error) throw next;
+    return next;
+  });
+
+  await waitForHttpReady("http://example.test/health", {
+    signal: new AbortController().signal, timeoutMs: 5_000, acceptStatus: (status) => status === 200,
+  });
+
+  assert.equal(fetch.mock.callCount(), 4);
+  assert.equal(fetch.mock.calls[0].arguments[1].redirect, "manual");
+});
+
+test("HTTP readiness times out when the service is still unavailable", async (context) => {
+  context.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
+  await assert.rejects(waitForHttpReady("http://example.test/health", {
+    signal: new AbortController().signal, timeoutMs: 50,
+  }), /did not pass its health check within 50ms/);
+});
+
+test("HTTP readiness aborts an active request with the caller's reason", async (context) => {
+  const requested = Promise.withResolvers();
+  const shutdown = new AbortController();
+  const reason = new Error("startup interrupted");
+  const fetch = context.mock.method(globalThis, "fetch", (_url, { signal }) => {
+    requested.resolve();
+    return new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  });
+
+  const failure = assert.rejects(waitForHttpReady("http://example.test/health", {
+    signal: shutdown.signal, timeoutMs: 5_000,
+  }), (error) => error === reason);
+  await requested.promise;
+  shutdown.abort(reason);
+  await failure;
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+const app = { getId: () => "app-id" };
+
+function mockExitWait(context, wait) {
+  const runtime = require("testcontainers/build/container-runtime/clients/client.js");
+  const getContainer = context.mock.fn(() => ({ wait }));
+  context.mock.method(runtime, "getContainerRuntimeClient", async () => ({
+    container: { dockerode: { getContainer } },
+  }));
+  return getContainer;
+}
+
+for (const { result, error } of [
+  { result: { StatusCode: 137 }, error: /app container exited with status 137/ },
+  { result: { StatusCode: 0, Error: { Message: "wait failed" } }, error: /Docker wait failed for app: wait failed/ },
+]) {
+  test(`container exit watch aborts readiness on ${error}`, async (context) => {
+    const exited = Promise.withResolvers();
+    const waiting = Promise.withResolvers();
+    const getContainer = mockExitWait(context, () => {
+      waiting.resolve();
+      return exited.promise;
+    });
+    const watched = withContainerExitWatch(app, { name: "app", signal: new AbortController().signal },
+      (signal) => new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      }));
+    const failure = assert.rejects(watched, error);
+
+    await waiting.promise;
+    exited.resolve(result);
+    await failure;
+    assert.deepEqual(getContainer.mock.calls[0].arguments, ["app-id"]);
+  });
+}
+
+for (const failure of [undefined, new Error("health check failed")]) {
+  test(`container exit watch cancels the Docker wait when readiness ${failure ? "fails" : "succeeds"}`, async (context) => {
+    const waiting = Promise.withResolvers();
+    mockExitWait(context, ({ abortSignal }) => {
+      waiting.resolve(abortSignal);
+      return new Promise((resolve) => abortSignal.addEventListener("abort", resolve, { once: true }));
+    });
+
+    const result = withContainerExitWatch(app, { name: "app", signal: new AbortController().signal }, async () => {
+      await waiting.promise;
+      if (failure) throw failure;
+      return "ready";
+    });
+
+    if (failure) await assert.rejects(result, (error) => error === failure);
+    else assert.equal(await result, "ready");
+    assert.equal((await waiting.promise).aborted, true);
+  });
+}
 
 test("a tracked Testcontainers start captures logs and can remove a failed attempt", async (testContext) => {
   const runtime = require("testcontainers/build/container-runtime/clients/client.js");

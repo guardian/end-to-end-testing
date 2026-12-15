@@ -174,6 +174,30 @@ the same cleanup run. Set `enabled: false` on a step or group to disable it.
 The cleanup runner attempts every enabled step and returns the failure count.
 Borrowed stacks, metadata, health checks, and image builds stay in the projects.
 
+### Abortable HTTP Readiness
+
+Use `waitForHttpReady` when an already-started app container needs time to become
+healthy. It retries connection errors and unsuccessful responses until the
+deadline, accepts any `2xx` status by default, and does not follow redirects
+unless requested. Pass `acceptStatus: (status) => status === 200` for a stricter
+check.
+
+Use `withContainerExitWatch` around one or more readiness checks to report the
+container's exit status instead of waiting for HTTP timeouts. Pass the signal it
+provides to all of the watched work. The Docker wait is cancelled when that work
+ends. The caller still owns container startup, task ordering, and cleanup.
+
+```typescript
+import { waitForHttpReady, withContainerExitWatch } from "@guardian/end-to-end-testing";
+
+const url = `http://${container.getHost()}:${container.getMappedPort(9000)}/management/healthcheck`;
+await withContainerExitWatch(container, { name: "app", signal: startup.signal }, (signal) =>
+  waitForHttpReady(url, { signal, timeoutMs: 60_000 }));
+```
+
+These helpers do not change `ApplicationContainer` defaults or cancel the
+initial Docker `start()` call.
+
 ### Publishing to npm
 
 The package workflow builds the package on pull
