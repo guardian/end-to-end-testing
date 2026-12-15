@@ -1,8 +1,10 @@
 import { statSync } from "node:fs";
 import { Wait } from "testcontainers";
-import { MOCKED_GOOGLE_API_HOSTNAMES } from "./ApplicationContainer";
 import { defaultOidcProviderImage } from "./BaseImages";
 import { EndToEndTestContainer, EndToEndTestContainerOptions } from "./EndToEndTestContainer";
+
+// Real Google hostnames pan-domain-authentication calls for its 2FA group check, redirected to the mock.
+export const MOCKED_GOOGLE_API_HOSTNAMES = ["oauth2.googleapis.com", "admin.googleapis.com"];
 
 export interface OidcProviderContainerOptions extends EndToEndTestContainerOptions {
   hostname: string;

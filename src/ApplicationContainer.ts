@@ -5,11 +5,9 @@ import { existsSync } from "node:fs";
 import { isIP } from "node:net";
 import { defaultApplicationImage } from "./BaseImages";
 import { EndToEndTestContainer, EndToEndTestContainerOptions } from "./EndToEndTestContainer";
+import { MOCKED_GOOGLE_API_HOSTNAMES } from "./OidcProviderContainer";
 
 export type ExposedPortWithHostNames = { port: PortWithOptionalBinding; hostNames?: string[] };
-
-// Real Google hostnames pan-domain-authentication calls for its 2FA group check, redirected to the mock.
-export const MOCKED_GOOGLE_API_HOSTNAMES = ["oauth2.googleapis.com", "admin.googleapis.com"];
 
 export interface ApplicationContainerOptions extends EndToEndTestContainerOptions {
   exposedPorts: ExposedPortWithHostNames[];
