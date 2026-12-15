@@ -8,8 +8,8 @@ import { EndToEndTestContainer, EndToEndTestContainerOptions } from "./EndToEndT
 
 export type ExposedPortWithHostNames = { port: PortWithOptionalBinding; hostNames?: string[] };
 
-// Google endpoints pan-domain-authentication calls for its 2FA group check.
-export const TWO_FACTOR_CHECK_API_HOSTNAMES = ["oauth2.googleapis.com", "admin.googleapis.com"];
+// Real Google hostnames pan-domain-authentication calls for its 2FA group check, redirected to the mock.
+export const MOCKED_GOOGLE_API_HOSTNAMES = ["oauth2.googleapis.com", "admin.googleapis.com"];
 
 export interface ApplicationContainerOptions extends EndToEndTestContainerOptions {
   exposedPorts: ExposedPortWithHostNames[];
@@ -97,7 +97,7 @@ export class ApplicationContainer extends EndToEndTestContainer {
       if (!isIP(mockedTwoFactorCheckApi)) {
         throw new Error(`mockedTwoFactorCheckApi must be an IP address: ${mockedTwoFactorCheckApi}`);
       }
-      this.withExtraHosts(TWO_FACTOR_CHECK_API_HOSTNAMES.map((host) => ({ host, ipAddress: mockedTwoFactorCheckApi })));
+      this.withExtraHosts(MOCKED_GOOGLE_API_HOSTNAMES.map((host) => ({ host, ipAddress: mockedTwoFactorCheckApi })));
     }
 
     if (caRootCertFile) {

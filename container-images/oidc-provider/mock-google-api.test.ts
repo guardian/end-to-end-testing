@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
-import { createGoogleApiHandler } from "./google-api-mock.ts";
+import { createMockGoogleApiHandler } from "./mock-google-api.ts";
 
 const groupId = "2fa@example.com";
 let server: Server;
 let baseUrl: string;
 
 before(async () => {
-  server = createServer(createGoogleApiHandler([
+  server = createServer(createMockGoogleApiHandler([
     { email: "with-2fa@example.com", firstName: "A", lastName: "B", multifactor: true },
     { email: "without-2fa@example.com", firstName: "C", lastName: "D" },
   ], groupId));
@@ -30,7 +30,7 @@ const hasMember = async (group: string, email: string) => {
 test("issues an access token", async () => {
   const response = await fetch(`${baseUrl}/token`, { method: "POST", body: "grant_type=x" });
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { access_token: "e2e-access-token", token_type: "Bearer", expires_in: 3600 });
+  assert.deepEqual(await response.json(), { access_token: "mock-google-access-token", token_type: "Bearer", expires_in: 3600 });
 });
 
 test("reports 2FA group membership only for multifactor users in the configured group", async () => {

@@ -35,7 +35,7 @@ test("the OIDC provider serves on port 8080 without the 2FA check mock by defaul
   const container = new OidcProviderContainer(oidcOptions(users));
 
   assert.equal(container.environment.OIDC_PORT, "8080");
-  assert.equal(container.environment.TWO_FACTOR_AUTH_GROUP_ID, undefined);
+  assert.equal(container.environment.MOCK_TWO_FACTOR_AUTH_GROUP_ID, undefined);
   assert.deepEqual(container.exposedPorts, [8080]);
 });
 
@@ -48,10 +48,10 @@ test("the OIDC provider runs the 2FA check mock with the local CA", (testContext
     caRootKeyFile: key,
   });
 
-  assert.equal(container.environment.TWO_FACTOR_AUTH_GROUP_ID, "2fa@example.com");
+  assert.equal(container.environment.MOCK_TWO_FACTOR_AUTH_GROUP_ID, "2fa@example.com");
   assert.equal(container.createOpts.Labels["chekov.aliases.8080"], "oidc");
-  assert.equal(container.environment.GOOGLE_API_HOSTNAMES, "oauth2.googleapis.com,admin.googleapis.com");
-  assert.equal(container.environment.GOOGLE_API_CAROOT, "/etc/local-ca");
+  assert.equal(container.environment.MOCK_GOOGLE_API_HOSTNAMES, "oauth2.googleapis.com,admin.googleapis.com");
+  assert.equal(container.environment.MOCK_GOOGLE_API_CAROOT, "/etc/local-ca");
   assert.deepEqual(container.exposedPorts, [8080, 443]);
   assert.deepEqual(
     container.filesToCopy.filter(({ target }) => target.startsWith("/etc/local-ca/")),

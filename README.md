@@ -64,18 +64,19 @@ It is configured with environment variables, all required:
 | `OIDC_REDIRECT_URIS` | Comma-separated redirect URIs allowed for the client. |
 | `OIDC_USERS_FILE` | Path to a JSON array of `{ email, firstName, lastName, multifactor? }`. |
 
-Setting `TWO_FACTOR_AUTH_GROUP_ID` also starts a mock of the Google APIs that
+Setting `MOCK_TWO_FACTOR_AUTH_GROUP_ID` also starts a mock of the Google APIs that
 [pan-domain-authentication](https://github.com/guardian/pan-domain-authentication)
-calls for its 2FA group check: `POST /token` returns a dummy access token, and
+calls for its 2FA group check, so no request reaches Google and no real Google
+credentials are needed: `POST /token` returns a dummy access token, and
 `GET /admin/directory/v1/groups/{group}/hasMember/{email}` reports membership for
 users with `multifactor: true` when `{group}` matches. It serves HTTPS with a
 certificate that `openssl` issues at startup from the local CA, and then needs:
 
 | Variable | Description |
 | --- | --- |
-| `GOOGLE_API_HOSTNAMES` | Comma-separated hostnames for the mock's certificate. |
-| `GOOGLE_API_CAROOT` | Directory holding the local CA's `rootCA.pem` and `rootCA-key.pem`. |
-| `GOOGLE_API_PORT` | HTTPS listening port. |
+| `MOCK_GOOGLE_API_HOSTNAMES` | Comma-separated hostnames for the mock's certificate. |
+| `MOCK_GOOGLE_API_CAROOT` | Directory holding the local CA's `rootCA.pem` and `rootCA-key.pem`. |
+| `MOCK_GOOGLE_API_PORT` | HTTPS listening port. |
 
 It is published like the application image, under
 `ghcr.io/guardian/end-to-end-testing/oidc-provider`. Its `dev-` tag hashes the
@@ -117,7 +118,7 @@ then pass the started container's IP address to the application's
 ```typescript
 const oidc = await new OidcProviderContainer({
   // ...as above
-  twoFactorAuthGroupId: "2fa_enforce@guardian.co.uk",
+  twoFactorAuthGroupId: "mock-2fa-group@example.invalid",
   caRootCertFile: "/path/to/mkcert/rootCA.pem",
   caRootKeyFile: "/path/to/mkcert/rootCA-key.pem",
 }).start();

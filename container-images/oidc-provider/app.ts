@@ -1,7 +1,7 @@
 // inspired by https://github.com/panva/node-oidc-provider-example/tree/master/03-oidc-views-accounts
 import { readFileSync } from "node:fs";
 import { createFindAccount, type User } from "./find-account.ts";
-import { startGoogleApiMock } from "./google-api-mock.ts";
+import { startMockGoogleApi } from "./mock-google-api.ts";
 import { makeProvider } from "./make-provider.ts";
 
 const required = (name: string): string => {
@@ -34,12 +34,12 @@ oidc.listen(port, () => {
   console.log(`local oidc provider listening: ${issuer}`);
 });
 
-const twoFactorAuthGroupId = process.env.TWO_FACTOR_AUTH_GROUP_ID;
+const twoFactorAuthGroupId = process.env.MOCK_TWO_FACTOR_AUTH_GROUP_ID;
 if (twoFactorAuthGroupId) {
-  startGoogleApiMock(users, {
+  startMockGoogleApi(users, {
     twoFactorAuthGroupId,
-    hostnames: required("GOOGLE_API_HOSTNAMES").split(","),
-    caRoot: required("GOOGLE_API_CAROOT"),
-    port: Number(required("GOOGLE_API_PORT")),
+    hostnames: required("MOCK_GOOGLE_API_HOSTNAMES").split(","),
+    caRoot: required("MOCK_GOOGLE_API_CAROOT"),
+    port: Number(required("MOCK_GOOGLE_API_PORT")),
   });
 }

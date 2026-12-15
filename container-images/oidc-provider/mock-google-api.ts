@@ -12,7 +12,7 @@ const sendJson = (response: ServerResponse, status: number, body: unknown): void
   response.end(JSON.stringify(body));
 };
 
-export const createGoogleApiHandler = (users: User[], twoFactorAuthGroupId: string) =>
+export const createMockGoogleApiHandler = (users: User[], twoFactorAuthGroupId: string) =>
   (request: IncomingMessage, response: ServerResponse): void => {
     request.resume();
     const { pathname } = new URL(request.url ?? "/", "https://localhost");
@@ -23,7 +23,7 @@ export const createGoogleApiHandler = (users: User[], twoFactorAuthGroupId: stri
     }
 
     if (request.method === "POST" && pathname === "/token") {
-      sendJson(response, 200, { access_token: "e2e-access-token", token_type: "Bearer", expires_in: 3600 });
+      sendJson(response, 200, { access_token: "mock-google-access-token", token_type: "Bearer", expires_in: 3600 });
       return;
     }
 
@@ -33,7 +33,7 @@ export const createGoogleApiHandler = (users: User[], twoFactorAuthGroupId: stri
       const email = decodeURIComponent(hasMember[2]);
       const isMember = groupId === twoFactorAuthGroupId &&
         users.some((user) => user.email === email && user.multifactor === true);
-      console.log(`2FA group check: ${email} in ${groupId}: ${isMember}`);
+      console.log(`mock 2FA group check: ${email} in ${groupId}: ${isMember}`);
       sendJson(response, 200, { isMember });
       return;
     }
@@ -42,7 +42,7 @@ export const createGoogleApiHandler = (users: User[], twoFactorAuthGroupId: stri
     sendJson(response, 404, { error: { code: 404, message: `No mock for ${request.method} ${pathname}` } });
   };
 
-export const startGoogleApiMock = (
+export const startMockGoogleApi = (
   users: User[],
   { twoFactorAuthGroupId, hostnames, caRoot, port }: {
     twoFactorAuthGroupId: string;
@@ -51,9 +51,9 @@ export const startGoogleApiMock = (
     port: number;
   },
 ): void => {
-  const certFile = "/tmp/google-api.pem";
-  const keyFile = "/tmp/google-api-key.pem";
-  const configFile = "/tmp/google-api.cnf";
+  const certFile = "/tmp/mock-google-api.pem";
+  const keyFile = "/tmp/mock-google-api-key.pem";
+  const configFile = "/tmp/mock-google-api.cnf";
   writeFileSync(configFile, [
     "[req]",
     "distinguished_name = dn",
@@ -76,7 +76,7 @@ export const startGoogleApiMock = (
 
   createServer(
     { cert: readFileSync(certFile), key: readFileSync(keyFile) },
-    createGoogleApiHandler(users, twoFactorAuthGroupId),
+    createMockGoogleApiHandler(users, twoFactorAuthGroupId),
   ).listen(port, () => {
     console.log(`mock Google API listening on ${port} for ${hostnames.join(", ")}`);
   });

@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import { Wait } from "testcontainers";
-import { TWO_FACTOR_CHECK_API_HOSTNAMES } from "./ApplicationContainer";
+import { MOCKED_GOOGLE_API_HOSTNAMES } from "./ApplicationContainer";
 import { defaultOidcProviderImage } from "./BaseImages";
 import { EndToEndTestContainer, EndToEndTestContainerOptions } from "./EndToEndTestContainer";
 
@@ -98,10 +98,10 @@ export class OidcProviderContainer extends EndToEndTestContainer {
 
     if (twoFactorAuthGroupId && caRootCertFile && caRootKeyFile) {
       this.withEnvironment({
-          TWO_FACTOR_AUTH_GROUP_ID: twoFactorAuthGroupId,
-          GOOGLE_API_HOSTNAMES: TWO_FACTOR_CHECK_API_HOSTNAMES.join(","),
-          GOOGLE_API_CAROOT: containerCaRootPath,
-          GOOGLE_API_PORT: String(mockGoogleApiPort),
+          MOCK_TWO_FACTOR_AUTH_GROUP_ID: twoFactorAuthGroupId,
+          MOCK_GOOGLE_API_HOSTNAMES: MOCKED_GOOGLE_API_HOSTNAMES.join(","),
+          MOCK_GOOGLE_API_CAROOT: containerCaRootPath,
+          MOCK_GOOGLE_API_PORT: String(mockGoogleApiPort),
         })
         // Copied rather than bind-mounted so the image's non-root user can read the key.
         .withCopyFilesToContainer([
