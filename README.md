@@ -131,6 +131,8 @@ the mock instead of Google. Run at most one such container per network.
 The CA files are copied into the container, readable by its non-root user. The
 mock listens on port 443, and the container also waits for its `/healthcheck`.
 The application must trust the local CA, e.g. through its `caRootCertFile`.
+The application's pan-domain settings can point panda at a throwaway signing key,
+since the mock never verifies it; no real Google credentials are involved.
 
 ## TypeScript Package
 
