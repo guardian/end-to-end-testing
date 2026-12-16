@@ -2,4 +2,4 @@
 "@guardian/end-to-end-testing": minor
 ---
 
-Add OIDC provider container
+Add OIDC provider container class `OidcProviderContainer`.

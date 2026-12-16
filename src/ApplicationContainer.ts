@@ -2,10 +2,8 @@ import { PortWithOptionalBinding, getContainerPort, Wait } from "testcontainers"
 import { BindMount } from "testcontainers/build/types";
 import { posix } from "node:path";
 import { existsSync } from "node:fs";
-import { isIP } from "node:net";
 import { defaultApplicationImage } from "./BaseImages";
 import { EndToEndTestContainer, EndToEndTestContainerOptions } from "./EndToEndTestContainer";
-import { MOCKED_GOOGLE_API_HOSTNAMES } from "./OidcProviderContainer";
 
 export type ExposedPortWithHostNames = { port: PortWithOptionalBinding; hostNames?: string[] };
 
@@ -18,8 +16,6 @@ export interface ApplicationContainerOptions extends EndToEndTestContainerOption
   projectContainerPath: string;
   caRootCertFile?: string;
   baseDomain?: string;
-  /** IP address of an OidcProviderContainer serving the mocked Google 2FA check API. */
-  mockedTwoFactorCheckApi?: string;
   coursierCacheDir?: string;
   ivyCacheDir?: string;
   npmCacheDir?: string;
@@ -41,7 +37,6 @@ export class ApplicationContainer extends EndToEndTestContainer {
       projectContainerPath,
       caRootCertFile,
       baseDomain,
-      mockedTwoFactorCheckApi,
       coursierCacheDir,
       ivyCacheDir,
       npmCacheDir,
@@ -89,13 +84,6 @@ export class ApplicationContainer extends EndToEndTestContainer {
     if (baseDomain) {
       this.withExtraHosts([{ host: "host.docker.internal", ipAddress: "host-gateway" }])
         .withEnvironment({ BASE_DOMAIN: baseDomain });
-    }
-
-    if (mockedTwoFactorCheckApi) {
-      if (!isIP(mockedTwoFactorCheckApi)) {
-        throw new Error(`mockedTwoFactorCheckApi must be an IP address: ${mockedTwoFactorCheckApi}`);
-      }
-      this.withExtraHosts(MOCKED_GOOGLE_API_HOSTNAMES.map((host) => ({ host, ipAddress: mockedTwoFactorCheckApi })));
     }
 
     if (caRootCertFile) {

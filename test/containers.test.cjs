@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { ApplicationContainer, OidcProviderContainer } = require("@guardian/end-to-end-testing");
+const { OidcProviderContainer } = require("@guardian/end-to-end-testing");
 
 const network = { getId: () => "network-id", getName: () => "network" };
 
@@ -53,6 +53,7 @@ test("the OIDC provider runs the 2FA check mock with the local CA", (testContext
   assert.equal(container.environment.MOCK_GOOGLE_API_HOSTNAMES, "oauth2.googleapis.com,admin.googleapis.com");
   assert.equal(container.environment.MOCK_GOOGLE_API_CAROOT, "/etc/local-ca");
   assert.deepEqual(container.exposedPorts, [8080, 443]);
+  assert.deepEqual(container.networkAliases, ["oauth2.googleapis.com", "admin.googleapis.com"]);
   assert.deepEqual(
     container.filesToCopy.filter(({ target }) => target.startsWith("/etc/local-ca/")),
     [
@@ -71,26 +72,4 @@ test("the 2FA check mock requires both CA files", (testContext) => {
   assert.throws(() => new OidcProviderContainer({
     ...oidcOptions(users), twoFactorAuthGroupId: "2fa@example.com", caRootKeyFile: cert,
   }), /caRootCertFile is required/);
-});
-
-test("an application resolves the 2FA check API hostnames to the mock", () => {
-  const options = {
-    image: "app:test",
-    name: "app",
-    network,
-    exposedPorts: [{ port: 9000 }],
-    healthCheckPort: 9000,
-    healthCheckPath: "/healthcheck",
-    projectHostPath: os.tmpdir(),
-    projectContainerPath: "/app",
-    baseDomain: "local.example.com",
-  };
-  const container = new ApplicationContainer({ ...options, mockedTwoFactorCheckApi: "172.18.0.5" });
-
-  assert.deepEqual(container.hostConfig.ExtraHosts, [
-    "host.docker.internal:host-gateway",
-    "oauth2.googleapis.com:172.18.0.5",
-    "admin.googleapis.com:172.18.0.5",
-  ]);
-  assert.throws(() => new ApplicationContainer({ ...options, mockedTwoFactorCheckApi: "oidc" }), /must be an IP address/);
 });

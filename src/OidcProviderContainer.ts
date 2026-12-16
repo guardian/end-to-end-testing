@@ -3,8 +3,8 @@ import { Wait } from "testcontainers";
 import { defaultOidcProviderImage } from "./BaseImages";
 import { EndToEndTestContainer, EndToEndTestContainerOptions } from "./EndToEndTestContainer";
 
-// Real Google hostnames pan-domain-authentication calls for its 2FA group check, redirected to the mock.
-export const MOCKED_GOOGLE_API_HOSTNAMES = ["oauth2.googleapis.com", "admin.googleapis.com"];
+// Real Google hostnames pan-domain-authentication calls for its 2FA group check; the mock takes them over on the stack network.
+const MOCKED_GOOGLE_API_HOSTNAMES = ["oauth2.googleapis.com", "admin.googleapis.com"];
 
 export interface OidcProviderContainerOptions extends EndToEndTestContainerOptions {
   hostname: string;
@@ -111,6 +111,7 @@ export class OidcProviderContainer extends EndToEndTestContainer {
           { source: caRootKeyFile, target: `${containerCaRootPath}/rootCA-key.pem`, mode: 0o444 },
         ])
         .withExposedPorts(mockGoogleApiPort)
+        .withNetworkAliases(...MOCKED_GOOGLE_API_HOSTNAMES)
         .withWaitStrategy(Wait.forAll([
           Wait.forHttp("/.well-known/openid-configuration", port).forStatusCode(200),
           Wait.forHttp("/healthcheck", mockGoogleApiPort).usingTls().allowInsecure().forStatusCode(200),

@@ -113,9 +113,7 @@ The container listens on port 8080 and waits for `/.well-known/openid-configurat
 The provider trusts `X-Forwarded-*` headers, so it can sit behind Chekov.
 
 To let an application run pan-domain-authentication's 2FA check against the mock,
-set `twoFactorAuthGroupId` with the local CA's `caRootCertFile` and `caRootKeyFile`,
-then pass the started container's IP address to the application's
-`ApplicationContainer` as `mockedTwoFactorCheckApi`:
+set `twoFactorAuthGroupId` with the local CA's `caRootCertFile` and `caRootKeyFile`:
 
 ```typescript
 const oidc = await new OidcProviderContainer({
@@ -124,12 +122,11 @@ const oidc = await new OidcProviderContainer({
   caRootCertFile: "/path/to/mkcert/rootCA.pem",
   caRootKeyFile: "/path/to/mkcert/rootCA-key.pem",
 }).start();
-
-const app = new ApplicationContainer({
-  // ...
-  mockedTwoFactorCheckApi: oidc.getIpAddress(network.getName()),
-});
 ```
+
+The container then takes the hostnames of the Google Directory API (and its OAuth
+token endpoint) as network aliases, so every container on the same network reaches
+the mock instead of Google. Run at most one such container per network.
 
 The CA files are copied into the container, readable by its non-root user. The
 mock listens on port 443, and the container also waits for its `/healthcheck`.
@@ -349,7 +346,6 @@ along with any backing services the application needs on the network.
 | `projectExcludePaths` | No | Container paths, either absolute or relative to `projectContainerPath`, masked with empty tmpfs mounts, so host build output (e.g. `node_modules`, `target`) is not shared with the container. |
 | `caRootCertFile` | No | Host path to a local CA `rootCA.pem`. It is copied into the container and installed with `mkcert -install` at startup. |
 | `baseDomain` | No | Resolves `<baseDomain>` and all its subdomains to the Docker host (`host-gateway`) via a dnsmasq resolver inside the container; other names resolve as usual. |
-| `mockedTwoFactorCheckApi` | No | IP address of an `OidcProviderContainer` running the 2FA check mock. Maps `oauth2.googleapis.com` and `admin.googleapis.com` to it in `/etc/hosts`. |
 | `coursierCacheDir` | No | Host directory bind-mounted at `/root/.cache/coursier/v1`. If omitted, uses the `DEVENV_COURSIER_CACHE_MOUNT_DIR` environment variable, otherwise `/mnt/coursier-cache` if it exists. |
 | `ivyCacheDir` | No | Host directory bind-mounted at `/root/.ivy2/cache`. If omitted, uses the `DEVENV_IVY_CACHE_MOUNT_DIR` environment variable, otherwise `/mnt/ivy-cache` if it exists. |
 | `npmCacheDir` | No | Host directory bind-mounted at `/root/.npm/_cacache`. |
