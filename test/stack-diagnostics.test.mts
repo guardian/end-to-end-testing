@@ -1,13 +1,14 @@
-const assert = require("node:assert/strict");
-const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
-const { tmpdir } = require("node:os");
-const { join } = require("node:path");
-const { PassThrough } = require("node:stream");
-const { finished } = require("node:stream/promises");
-const { test } = require("node:test");
-const { createStackDiagnostics } = require("@guardian/end-to-end-testing");
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { finished } from "node:stream/promises";
+import { test, type TestContext } from "node:test";
 
-function logRoot(testContext) {
+import { createStackDiagnostics } from "@guardian/end-to-end-testing";
+
+function logRoot(testContext: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "stack-logs-"));
   testContext.after(() => rmSync(root, { recursive: true, force: true }));
   return root;
@@ -59,7 +60,7 @@ test("tree mode keeps progress and build output on disk", async (testContext) =>
   Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
   testContext.after(() => {
     if (originalTTY) Object.defineProperty(process.stdout, "isTTY", originalTTY);
-    else delete process.stdout.isTTY;
+    else Reflect.deleteProperty(process.stdout, "isTTY");
   });
   testContext.mock.property(process, "env", { ...process.env, CI: "", TERM: "xterm", E2E_PROGRESS: "" });
 

@@ -1,14 +1,28 @@
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { test } = require("node:test");
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test, type TestContext } from "node:test";
+import type { StartedNetwork } from "testcontainers";
 
-const { OidcProviderContainer } = require("@guardian/end-to-end-testing");
+import { OidcProviderContainer, type OidcProviderContainerOptions } from "@guardian/end-to-end-testing";
 
-const network = { getId: () => "network-id", getName: () => "network" };
+const network = { getId: () => "network-id", getName: () => "network" } as StartedNetwork;
 
-function tempFiles(testContext, ...names) {
+// Protected GenericContainer state that the assertions inspect.
+interface ContainerInternals {
+  environment: Record<string, string>;
+  createOpts: { Labels?: Record<string, string> };
+  exposedPorts: unknown[];
+  networkAliases: string[];
+  filesToCopy: { source: string; target: string; mode?: number }[];
+}
+
+function createOidcProvider(options: OidcProviderContainerOptions) {
+  return new OidcProviderContainer(options) as unknown as ContainerInternals;
+}
+
+function tempFiles(testContext: TestContext, ...names: string[]) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-containers-"));
   testContext.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return names.map((name) => {
@@ -18,7 +32,7 @@ function tempFiles(testContext, ...names) {
   });
 }
 
-function oidcOptions(userListPath) {
+function oidcOptions(userListPath: string): OidcProviderContainerOptions {
   return {
     image: "oidc:test",
     name: "oidc",
@@ -32,7 +46,7 @@ function oidcOptions(userListPath) {
 
 test("the OIDC provider serves on port 8080 without the 2FA check mock by default", (testContext) => {
   const [users] = tempFiles(testContext, "users.json");
-  const container = new OidcProviderContainer(oidcOptions(users));
+  const container = createOidcProvider(oidcOptions(users));
 
   assert.equal(container.environment.OIDC_PORT, "8080");
   assert.equal(container.environment.MOCK_TWO_FACTOR_AUTH_GROUP_ID, undefined);
@@ -41,7 +55,7 @@ test("the OIDC provider serves on port 8080 without the 2FA check mock by defaul
 
 test("the OIDC provider runs the 2FA check mock with the local CA", (testContext) => {
   const [users, cert, key] = tempFiles(testContext, "users.json", "rootCA.pem", "rootCA-key.pem");
-  const container = new OidcProviderContainer({
+  const container = createOidcProvider({
     ...oidcOptions(users),
     twoFactorAuthGroupId: "2fa@example.com",
     caRootCertFile: cert,
@@ -49,7 +63,7 @@ test("the OIDC provider runs the 2FA check mock with the local CA", (testContext
   });
 
   assert.equal(container.environment.MOCK_TWO_FACTOR_AUTH_GROUP_ID, "2fa@example.com");
-  assert.equal(container.createOpts.Labels["chekov.aliases.8080"], "oidc");
+  assert.equal(container.createOpts.Labels?.["chekov.aliases.8080"], "oidc");
   assert.equal(container.environment.MOCK_GOOGLE_API_HOSTNAMES, "oauth2.googleapis.com,admin.googleapis.com");
   assert.equal(container.environment.MOCK_GOOGLE_API_CAROOT, "/etc/local-ca");
   assert.deepEqual(container.exposedPorts, [8080, 443]);
