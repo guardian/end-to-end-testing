@@ -6,6 +6,8 @@ export { LocalAwsContainer } from "./LocalAwsContainer";
 export type { LocalAwsContainerOptions } from "./LocalAwsContainer";
 export { MockApiContainer } from "./MockApiContainer";
 export type { MockApiContainerOptions } from "./MockApiContainer";
+export { OidcProviderContainer } from "./OidcProviderContainer";
+export type { OidcProviderContainerOptions } from "./OidcProviderContainer";
 export { createStackDiagnostics, formatDuration } from "./stack-diagnostics";
 export type { StackDiagnostics } from "./stack-diagnostics";
 export { createStackResourceTracker } from "./stack-lifecycle";
