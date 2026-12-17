@@ -1,5 +1,13 @@
 # @guardian/end-to-end-testing
 
+## 0.5.0
+
+### Minor Changes
+
+- 8406d91: Add an OIDC provider image.
+- a166b98: Mock pan-domain-authentication's Google 2FA group check in the OIDC provider image.
+- 8406d91: Add OIDC provider container class `OidcProviderContainer`.
+
 ## 0.4.1
 
 ### Patch Changes

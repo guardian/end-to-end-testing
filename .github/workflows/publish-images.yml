@@ -3,34 +3,57 @@ name: Publish image to GHCR
 on:
   workflow_call:
     outputs:
-      tag:
+      application-tag:
         description: Application image tag derived from the main branch commit or Dockerfile hash
-        value: ${{ jobs.image.outputs.tag }}
+        value: ${{ jobs.images.outputs.application-tag }}
+      oidc-provider-tag:
+        description: OIDC provider image tag derived from the main branch commit or image input hash
+        value: ${{ jobs.images.outputs.oidc-provider-tag }}
 
 permissions:
   contents: read
   packages: write
 
 jobs:
-  image:
+  images:
     runs-on: ubuntu-latest
     outputs:
-      tag: ${{ steps.meta.outputs.version }}
+      application-tag: ${{ steps.application-meta.outputs.version }}
+      oidc-provider-tag: ${{ steps.oidc-provider-meta.outputs.version }}
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
-      - name: Image metadata
-        id: meta
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .tool-versions
+
+      - name: Application and OIDC provider dev image tags
+        id: dev-tags
+        run: node scripts/image-tags.mts >> "$GITHUB_OUTPUT"
+
+      - name: Application image metadata
+        id: application-meta
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051
         with:
           images: ghcr.io/${{ github.repository }}/application
           tags: >-
             ${{ github.event_name == 'push' && github.ref == 'refs/heads/main'
                 && 'type=sha,format=long'
-              || format('type=raw,value=dev-{0}', hashFiles('container-images/application-entrypoint.sh', 'container-images/application.Dockerfile')) }}
+              || format('type=raw,value={0}', steps.dev-tags.outputs.application-tag) }}
+          flavor: latest=false
+
+      - name: OIDC provider image metadata
+        id: oidc-provider-meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051
+        with:
+          images: ghcr.io/${{ github.repository }}/oidc-provider
+          tags: >-
+            ${{ github.event_name == 'push' && github.ref == 'refs/heads/main'
+                && 'type=sha,format=long'
+              || format('type=raw,value={0}', steps.dev-tags.outputs.oidc-provider-tag) }}
           flavor: latest=false
 
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130
@@ -47,10 +70,22 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Check whether the application image is already published
-        id: lookup
+        id: application-lookup
         if: steps.login.outcome == 'success'
         env:
-          IMAGE_REF: ${{ steps.meta.outputs.tags }}
+          IMAGE_REF: ${{ steps.application-meta.outputs.tags }}
+        run: |
+          if docker buildx imagetools inspect "$IMAGE_REF" >/dev/null; then
+            echo "Already published: $IMAGE_REF"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check whether the OIDC provider image is already published
+        id: oidc-provider-lookup
+        if: steps.login.outcome == 'success'
+        env:
+          IMAGE_REF: ${{ steps.oidc-provider-meta.outputs.tags }}
         run: |
           if docker buildx imagetools inspect "$IMAGE_REF" >/dev/null; then
             echo "Already published: $IMAGE_REF"
@@ -59,14 +94,27 @@ jobs:
           fi
 
       - name: Build and publish application image
-        if: steps.lookup.outputs.publish == 'true'
+        if: steps.application-lookup.outputs.publish == 'true'
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
         with:
-          context: container-images
+          context: container-images/application
           file: container-images/application.Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.application-meta.outputs.tags }}
+          labels: ${{ steps.application-meta.outputs.labels }}
           cache-from: type=gha,scope=application
           cache-to: type=gha,mode=max,scope=application
+
+      - name: Build and publish OIDC provider image
+        if: steps.oidc-provider-lookup.outputs.publish == 'true'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: container-images/oidc-provider
+          file: container-images/oidc-provider.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.oidc-provider-meta.outputs.tags }}
+          labels: ${{ steps.oidc-provider-meta.outputs.labels }}
+          cache-from: type=gha,scope=oidc-provider
+          cache-to: type=gha,mode=max,scope=oidc-provider

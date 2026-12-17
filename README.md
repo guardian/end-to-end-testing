@@ -22,16 +22,18 @@ to `docker run`, or use `.withCommand([...])` on `ApplicationContainer`.
 
 On every push to `main`, CI tags the image `sha-<full-commit-id>` using the
 pushed commit. Other runs use `dev-<image-input-hash>`, derived
-from the Dockerfile and entrypoint script. For either tag,
+from the Dockerfile and its build context, [container-images/application](container-images/application). For either tag,
 CI skips publication if GHCR confirms it exists; otherwise it builds and pushes
 for `linux/amd64` and `linux/arm64`. Fork and Dependabot PRs do not publish.
 
 The image workflow returns the tag to CI, which passes it to package builds
 through `APPLICATION_IMAGE_TAG`. Vite embeds this value in the library bundle;
 consumers do not need to set it. Local builds without that variable use the
-same calculation as GitHub Actions `hashFiles`: SHA-256 of the two binary
-file digests in filename order. This is not an image digest: rebuilding the
-same inputs can pick up updated base images or tools.
+same `dev-` tag as CI, computed by [scripts/image-tags.mts](scripts/image-tags.mts):
+SHA-256 over the Dockerfile and every file in the build context except
+`node_modules`, by path and content. This is not an image digest:
+rebuilding the same inputs can pick up updated base images or tools. Run
+`node scripts/image-tags.mts` to print both images' `dev-` tags.
 
 Publishing uses `GITHUB_TOKEN` with `packages: write`. Enable Actions and package
 creation for the repository. The published image is public, so Docker and
@@ -42,8 +44,95 @@ Testcontainers can pull it without authentication both locally and in CI.
 From the repository root, with Docker BuildKit available:
 
 ```sh
-docker build -f container-images/application.Dockerfile -t end-to-end-testing/application:local container-images
+docker build -f container-images/application.Dockerfile -t end-to-end-testing/application:local container-images/application
 ```
+
+## OIDC Provider Image
+
+[container-images/oidc-provider.Dockerfile](container-images/oidc-provider.Dockerfile)
+packages a small [oidc-provider](https://github.com/panva/node-oidc-provider)
+server, extracted from Grid's `dev/oidc-provider`, for local development and
+end-to-end tests only. The source is in [container-images/oidc-provider](container-images/oidc-provider).
+Any login matching a configured user's email is accepted without a password.
+
+It is configured with environment variables, all required:
+
+| Variable | Description |
+| --- | --- |
+| `OIDC_PORT` | Listening port. |
+| `OIDC_ISSUER` | Issuer URL. |
+| `OIDC_CLIENT_ID` | The single registered client's ID. |
+| `OIDC_CLIENT_SECRET` | The client's secret. |
+| `OIDC_REDIRECT_URIS` | Comma-separated redirect URIs allowed for the client. |
+| `OIDC_USERS_FILE` | Path to a JSON array of `{ email, firstName, lastName, multifactor? }`. |
+
+Setting `MOCK_TWO_FACTOR_AUTH_GROUP_ID` also starts a mock of the Google APIs that
+[pan-domain-authentication](https://github.com/guardian/pan-domain-authentication)
+calls for its 2FA group check, so no request reaches Google and no real Google
+credentials are needed: `POST /token` returns a dummy access token, and
+`GET /admin/directory/v1/groups/{group}/hasMember/{email}` reports membership for
+users with `multifactor: true` when `{group}` matches. It serves HTTPS with a
+certificate that `openssl` issues at startup from the local CA, and then needs:
+
+| Variable | Description |
+| --- | --- |
+| `MOCK_GOOGLE_API_HOSTNAMES` | Comma-separated hostnames for the mock's certificate. |
+| `MOCK_GOOGLE_API_CAROOT` | Directory holding the local CA's `rootCA.pem` and `rootCA-key.pem`. |
+| `MOCK_GOOGLE_API_PORT` | HTTPS listening port. |
+
+It is published like the application image, under
+`ghcr.io/guardian/end-to-end-testing/oidc-provider`. Its `dev-` tag is computed
+the same way, over the Dockerfile and [container-images/oidc-provider](container-images/oidc-provider).
+The package embeds the tag
+through `OIDC_PROVIDER_IMAGE_TAG`.
+
+```sh
+docker build -f container-images/oidc-provider.Dockerfile -t end-to-end-testing/oidc-provider:local container-images/oidc-provider
+```
+
+Use `OidcProviderContainer` to run it in a stack:
+
+```typescript
+import { OidcProviderContainer } from "@guardian/end-to-end-testing";
+
+const oidc = await new OidcProviderContainer({
+  name: "oidc",
+  network,
+  hostname: "oidc",
+  domain: "local.dev-gutools.co.uk",
+  clientId: "client",
+  clientSecret: "secret",
+  allowedRedirectUris: ["https://media-auth.local.dev-gutools.co.uk/oauthCallback"],
+  userListPath: "dev/config/users.json",
+}).start();
+```
+
+`userListPath` is a host path to a JSON array of `{ email, firstName, lastName, multifactor? }`;
+it is copied into the container at startup. The issuer is `https://<hostname>.<domain>`.
+The container listens on port 8080 and waits for `/.well-known/openid-configuration` to return 200.
+The provider trusts `X-Forwarded-*` headers, so it can sit behind Chekov.
+
+To let an application run pan-domain-authentication's 2FA check against the mock,
+set `twoFactorAuthGroupId` with the local CA's `caRootCertFile` and `caRootKeyFile`:
+
+```typescript
+const oidc = await new OidcProviderContainer({
+  // ...as above
+  twoFactorAuthGroupId: "mock-2fa-group@example.invalid",
+  caRootCertFile: "/path/to/mkcert/rootCA.pem",
+  caRootKeyFile: "/path/to/mkcert/rootCA-key.pem",
+}).start();
+```
+
+The container then takes the hostnames of the Google Directory API (and its OAuth
+token endpoint) as network aliases, so every container on the same network reaches
+the mock instead of Google. Run at most one such container per network.
+
+The CA files are copied into the container, readable by its non-root user. The
+mock listens on port 443, and the container also waits for its `/healthcheck`.
+The application must trust the local CA, e.g. through its `caRootCertFile`.
+The application's pan-domain settings can point panda at a throwaway signing key,
+since the mock never verifies it; no real Google credentials are involved.
 
 ## TypeScript Package
 

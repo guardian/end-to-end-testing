@@ -1,16 +1,19 @@
-const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
-const { test } = require("node:test");
-const { setImmediate } = require("node:timers/promises");
-const { stripVTControlCharacters } = require("node:util");
-const { PassThrough } = require("node:stream");
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import type { Readable } from "node:stream";
+import { PassThrough } from "node:stream";
+import { test, type TestContext } from "node:test";
+import { setImmediate } from "node:timers/promises";
+import { stripVTControlCharacters } from "node:util";
+import { figures } from "listr2";
+import runtime from "testcontainers/build/container-runtime/clients/client.js";
 
-const {
+import {
   createStackResourceTracker, createStartupTaskRunner, createCleanupTaskRunner, parallel, sequence,
-  createTrackedContainerStarter, waitForHttpReady, withContainerExitWatch,
-} = require("@guardian/end-to-end-testing");
+  createTrackedContainerStarter, waitForHttpReady, withContainerExitWatch, type StackDiagnostics,
+} from "@guardian/end-to-end-testing";
 
-const diagnostics = {
+const diagnostics: Pick<StackDiagnostics, "live" | "recordStep"> = {
   live: false,
   recordStep(_name, run) { return run(); },
 };
@@ -25,8 +28,9 @@ test("HTTP readiness retries network errors and nonmatching statuses", async (co
     new Response(erroredBody, { status: 503 }),
     new Response(null, { status: 200 }),
   ];
-  const fetch = context.mock.method(globalThis, "fetch", async () => {
+  const fetch = context.mock.method(globalThis, "fetch", async (_url: RequestInfo | URL, _options?: RequestInit) => {
     const next = attempts.shift();
+    assert.ok(next);
     if (next instanceof Error) throw next;
     return next;
   });
@@ -36,7 +40,7 @@ test("HTTP readiness retries network errors and nonmatching statuses", async (co
   });
 
   assert.equal(fetch.mock.callCount(), 4);
-  assert.equal(fetch.mock.calls[0].arguments[1].redirect, "manual");
+  assert.equal(fetch.mock.calls[0].arguments[1]?.redirect, "manual");
 });
 
 test("HTTP readiness times out when the service is still unavailable", async (context) => {
@@ -47,12 +51,13 @@ test("HTTP readiness times out when the service is still unavailable", async (co
 });
 
 test("HTTP readiness aborts an active request with the caller's reason", async (context) => {
-  const requested = Promise.withResolvers();
+  const requested = Promise.withResolvers<void>();
   const shutdown = new AbortController();
   const reason = new Error("startup interrupted");
-  const fetch = context.mock.method(globalThis, "fetch", (_url, { signal }) => {
+  const fetch = context.mock.method(globalThis, "fetch", (_url: RequestInfo | URL, { signal }: RequestInit) => {
+    assert.ok(signal);
     requested.resolve();
-    return new Promise((_resolve, reject) => {
+    return new Promise<Response>((_resolve, reject) => {
       signal.addEventListener("abort", () => reject(signal.reason), { once: true });
     });
   });
@@ -68,9 +73,8 @@ test("HTTP readiness aborts an active request with the caller's reason", async (
 
 const app = { getId: () => "app-id" };
 
-function mockExitWait(context, wait) {
-  const runtime = require("testcontainers/build/container-runtime/clients/client.js");
-  const getContainer = context.mock.fn(() => ({ wait }));
+function mockExitWait(context: TestContext, wait: (options: { abortSignal: AbortSignal }) => Promise<unknown>) {
+  const getContainer = context.mock.fn((_id: string) => ({ wait }));
   context.mock.method(runtime, "getContainerRuntimeClient", async () => ({
     container: { dockerode: { getContainer } },
   }));
@@ -82,14 +86,14 @@ for (const { result, error } of [
   { result: { StatusCode: 0, Error: { Message: "wait failed" } }, error: /Docker wait failed for app: wait failed/ },
 ]) {
   test(`container exit watch aborts readiness on ${error}`, async (context) => {
-    const exited = Promise.withResolvers();
-    const waiting = Promise.withResolvers();
+    const exited = Promise.withResolvers<typeof result>();
+    const waiting = Promise.withResolvers<void>();
     const getContainer = mockExitWait(context, () => {
       waiting.resolve();
       return exited.promise;
     });
     const watched = withContainerExitWatch(app, { name: "app", signal: new AbortController().signal },
-      (signal) => new Promise((_resolve, reject) => {
+      (signal) => new Promise<never>((_resolve, reject) => {
         signal.addEventListener("abort", () => reject(signal.reason), { once: true });
       }));
     const failure = assert.rejects(watched, error);
@@ -103,7 +107,7 @@ for (const { result, error } of [
 
 for (const failure of [undefined, new Error("health check failed")]) {
   test(`container exit watch cancels the Docker wait when readiness ${failure ? "fails" : "succeeds"}`, async (context) => {
-    const waiting = Promise.withResolvers();
+    const waiting = Promise.withResolvers<AbortSignal>();
     mockExitWait(context, ({ abortSignal }) => {
       waiting.resolve(abortSignal);
       return new Promise((resolve) => abortSignal.addEventListener("abort", resolve, { once: true }));
@@ -121,11 +125,20 @@ for (const failure of [undefined, new Error("health check failed")]) {
   });
 }
 
+type ContainerDefinition = Parameters<ReturnType<typeof createTrackedContainerStarter>>[1];
+
+function containerDefinition(definition: {
+  withLabels(labels: Record<string, string>): void;
+  withLogConsumer(consume: (stream: Readable) => unknown): void;
+  start(): Promise<never>;
+}) {
+  return definition as unknown as ContainerDefinition;
+}
+
 test("a tracked Testcontainers start captures logs and can remove a failed attempt", async (testContext) => {
-  const runtime = require("testcontainers/build/container-runtime/clients/client.js");
-  const listContainers = testContext.mock.fn(async () => [{ Id: "partial" }, { Id: "gone" }]);
-  const remove = testContext.mock.fn(async () => { });
-  const getContainer = testContext.mock.fn((id) => ({
+  const listContainers = testContext.mock.fn(async (_options: object) => [{ Id: "partial" }, { Id: "gone" }]);
+  const remove = testContext.mock.fn(async (_options: object) => { });
+  const getContainer = testContext.mock.fn((id: string) => ({
     remove: id === "partial" ? remove : async () => {
       throw Object.assign(new Error("already removed"), { statusCode: 404 });
     },
@@ -139,9 +152,9 @@ test("a tracked Testcontainers start captures logs and can remove a failed attem
   const startContainer = createTrackedContainerStarter(resources, { capture });
   const stream = new PassThrough();
   const failure = new Error("readiness failed");
-  let labels;
+  let labels: Record<string, string> | undefined;
 
-  await assert.rejects(startContainer("app", {
+  await assert.rejects(startContainer("app", containerDefinition({
     withLabels(value) { labels = value; },
     withLogConsumer(consume) { consume(stream); },
     async start() {
@@ -149,10 +162,11 @@ test("a tracked Testcontainers start captures logs and can remove a failed attem
       assert.deepEqual(capture.mock.calls[0].arguments, ["containers", "app", stream]);
       throw failure;
     },
-  }), (error) => error === failure);
+  })), (error) => error === failure);
 
   assert.equal(listContainers.mock.callCount(), 0);
   await resources.getOwnedResources().containers[0].stop();
+  assert.ok(labels);
   const [[label, attempt]] = Object.entries(labels);
   assert.ok(attempt);
   assert.deepEqual(listContainers.mock.calls[0].arguments, [{ all: true, filters: { label: [`${label}=${attempt}`] } }]);
@@ -165,11 +179,11 @@ test("a tracked Testcontainers start rejects without tracking or starting when a
   const reason = new Error("startup aborted");
   const startContainer = createTrackedContainerStarter(resources, { capture() { } }, AbortSignal.abort(reason));
 
-  await assert.rejects(startContainer("app", {
+  await assert.rejects(startContainer("app", containerDefinition({
     withLabels() { },
     withLogConsumer() { },
     async start() { assert.fail("aborted container must not start"); },
-  }), (error) => error === reason);
+  })), (error) => error === reason);
   assert.equal(resources.getOwnedResources().containers.length, 0);
 });
 
@@ -177,7 +191,7 @@ for (const interrupt of [false, true]) {
   test(`${interrupt ? "interruption" : "parallel failure"} drains startup and preserves its original error`, async () => {
     const resources = createStackResourceTracker();
     const startup = new AbortController();
-    const stepFailures = new Map();
+    const stepFailures = new Map<string, unknown>();
     const { step, run } = createStartupTaskRunner({
       ...diagnostics,
       async recordStep(name, execute) {
@@ -189,12 +203,12 @@ for (const interrupt of [false, true]) {
         }
       },
     }, startup);
-    const slowStart = Promise.withResolvers();
-    const releaseStart = Promise.withResolvers();
-    const lateStart = Promise.withResolvers();
-    const rejectLate = Promise.withResolvers();
-    const rejectPartial = Promise.withResolvers();
-    const stops = [];
+    const slowStart = Promise.withResolvers<void>();
+    const releaseStart = Promise.withResolvers<void>();
+    const lateStart = Promise.withResolvers<void>();
+    const rejectLate = Promise.withResolvers<never>();
+    const rejectPartial = Promise.withResolvers<never>();
+    const stops: string[] = [];
     let pendingRan = false;
     const failure = new Error(interrupt ? "interrupted by SIGINT" : "build failed");
     const partialFailure = interrupt ? new DOMException("operation aborted", "AbortError") : failure;
@@ -256,8 +270,8 @@ for (const interrupt of [false, true]) {
 test("cleanup waits for all container stops before removing the network and counts each failure once", async () => {
   const resources = createStackResourceTracker();
   const { step, run, ownedResourceSteps } = createCleanupTaskRunner(diagnostics);
-  const stops = [];
-  const finishSlowStop = Promise.withResolvers();
+  const stops: string[] = [];
+  const finishSlowStop = Promise.withResolvers<void>();
   const removeFailedStart = async () => assert.fail("unexpected failed-start cleanup");
 
   await resources.startNetwork(async () => ({
@@ -301,7 +315,6 @@ test("live rendering marks failed groups and shows interruption", () => {
     assert.rejects(result).catch((error) => { console.error(error); process.exitCode = 1; });
   `], { encoding: "utf8", env: { ...process.env, CI: "", TERM: "xterm", LISTR_FORCE_UNICODE: "1" } });
   const plain = stripVTControlCharacters(output);
-  const { figures } = require("listr2");
 
   assert.ok(plain.includes(`${figures.warning} Parent group`), plain);
   assert.ok(plain.includes(`${figures.cross} Child step`), plain);
