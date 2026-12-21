@@ -1,5 +1,11 @@
 # @guardian/end-to-end-testing
 
+## 0.6.0
+
+### Minor Changes
+
+- 151b463: Add opt-in HTTP readiness polling and Docker exit monitoring for already-started containers. Callers can cancel readiness checks without changing the default `ApplicationContainer` startup behavior.
+
 ## 0.5.0
 
 ### Minor Changes
