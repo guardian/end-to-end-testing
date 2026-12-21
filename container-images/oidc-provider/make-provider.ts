@@ -32,5 +32,12 @@ export const makeProvider = (
   });
   // Trust X-Forwarded-* from a reverse proxy such as Chekov.
   provider.proxy = true;
+  // The dev sign-in form builds its action URL from the request protocol; force https.
+  provider.middleware.unshift(async (ctx, next) => {
+    if (ctx.path.startsWith("/interaction/")) {
+      ctx.request.header["x-forwarded-proto"] = "https";
+    }
+    await next();
+  });
   return provider;
 };
