@@ -1,5 +1,11 @@
 # @guardian/end-to-end-testing
 
+## 0.6.1
+
+### Patch Changes
+
+- 7582c9a: enforce https in OIDC sign-in form
+
 ## 0.6.0
 
 ### Minor Changes
