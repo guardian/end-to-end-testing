@@ -5,6 +5,7 @@ import { EndToEndTestContainer, EndToEndTestContainerOptions } from "./EndToEndT
 export interface MockApiContainerOptions extends EndToEndTestContainerOptions {
   fixtureDir: string;
   hostnames: string[];
+  port?: number;
   templating?: boolean;
 }
 
@@ -16,14 +17,17 @@ export class MockApiContainer extends EndToEndTestContainer {
     network,
     fixtureDir,
     hostnames,
-    templating
+    port = 80,
+    templating = false
   }: MockApiContainerOptions) {
     if (hostnames.length === 0 || hostnames.some((hostname) => !hostname.trim())) {
       throw new Error("At least one hostname is required and none may be blank");
     }
-
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error(`port must be an integer between 1 and 65535; got ${port}`);
+    }
+    
     const containerWiremockConfigDir = "/wiremock-root";
-    const containerPort = 80;
     super({ image, name, network });
 
     this.withDefaultBindMounts([{
@@ -36,20 +40,20 @@ export class MockApiContainer extends EndToEndTestContainer {
         "--root-dir",
         containerWiremockConfigDir,
         "--port",
-        String(containerPort),
+        String(port),
         "--verbose",
         ...(templating ? ["--local-response-templating"] : []),
     ];
     this.withLabels({
             "devcontainer.hostname": hostnames[0],
-            "devcontainer.application.port": String(containerPort),
+            "devcontainer.application.port": String(port),
             "chekov.aliases": hostnames.join(",")
         })
         .withUser("root")
         .withCommand(command)
-        .withExposedPorts(containerPort)
+        .withExposedPorts(port)
         .withWaitStrategy(
-            Wait.forHttp("/__admin/health", containerPort).forStatusCode(
+            Wait.forHttp("/__admin/health", port).forStatusCode(
                 200,
             ),
         )
