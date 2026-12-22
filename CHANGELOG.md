@@ -1,5 +1,11 @@
 # @guardian/end-to-end-testing
 
+## 0.7.0
+
+### Minor Changes
+
+- c15ea46: Make port number of MockApiContainer configurable
+
 ## 0.6.1
 
 ### Patch Changes
