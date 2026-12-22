@@ -28,7 +28,6 @@ export class MockApiContainer extends EndToEndTestContainer {
     }
     
     const containerWiremockConfigDir = "/wiremock-root";
-    const containerPort = port;
     super({ image, name, network });
 
     this.withDefaultBindMounts([{
@@ -41,20 +40,20 @@ export class MockApiContainer extends EndToEndTestContainer {
         "--root-dir",
         containerWiremockConfigDir,
         "--port",
-        String(containerPort),
+        String(port),
         "--verbose",
         ...(templating ? ["--local-response-templating"] : []),
     ];
     this.withLabels({
             "devcontainer.hostname": hostnames[0],
-            "devcontainer.application.port": String(containerPort),
+            "devcontainer.application.port": String(port),
             "chekov.aliases": hostnames.join(",")
         })
         .withUser("root")
         .withCommand(command)
-        .withExposedPorts(containerPort)
+        .withExposedPorts(port)
         .withWaitStrategy(
-            Wait.forHttp("/__admin/health", containerPort).forStatusCode(
+            Wait.forHttp("/__admin/health", port).forStatusCode(
                 200,
             ),
         )
