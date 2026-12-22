@@ -5,14 +5,14 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import type { StartedNetwork } from "testcontainers";
 
-import { OidcProviderContainer, type OidcProviderContainerOptions } from "@guardian/end-to-end-testing";
+import { MockApiContainer, OidcProviderContainer, type OidcProviderContainerOptions } from "@guardian/end-to-end-testing";
 
 const network = { getId: () => "network-id", getName: () => "network" } as StartedNetwork;
 
 // Protected GenericContainer state that the assertions inspect.
 interface ContainerInternals {
   environment: Record<string, string>;
-  createOpts: { Labels?: Record<string, string> };
+  createOpts: { Labels?: Record<string, string>; Cmd?: string[] };
   exposedPorts: unknown[];
   networkAliases: string[];
   filesToCopy: { source: string; target: string; mode?: number }[];
@@ -75,6 +75,26 @@ test("the OIDC provider runs the 2FA check mock with the local CA", (testContext
       { source: key, target: "/etc/local-ca/rootCA-key.pem", mode: 0o444 },
     ],
   );
+});
+
+test("the mock API honours a custom port, templating and multiple hostnames", () => {
+  const container = new MockApiContainer({
+    image: "wiremock:test",
+    name: "mock-api",
+    network,
+    fixtureDir: "/fixtures",
+    hostnames: ["api.example.com", "other.example.com"],
+    port: 8443,
+    templating: true,
+  }) as unknown as ContainerInternals;
+
+  assert.deepEqual(container.exposedPorts, [8443]);
+  assert.equal(container.createOpts.Labels?.["devcontainer.hostname"], "api.example.com");
+  assert.equal(container.createOpts.Labels?.["devcontainer.application.port"], "8443");
+  assert.equal(container.createOpts.Labels?.["chekov.aliases"], "api.example.com,other.example.com");
+  assert.deepEqual(container.createOpts.Cmd, [
+    "--root-dir", "/wiremock-root", "--port", "8443", "--verbose", "--local-response-templating",
+  ]);
 });
 
 test("the 2FA check mock requires both CA files", (testContext) => {
